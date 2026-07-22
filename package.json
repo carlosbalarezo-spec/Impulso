@@ -9,7 +9,9 @@
     "lint": "eslint",
     "test": "node --import tsx src/tests/run_tests.ts",
     "test:sources": "node --import tsx src/tests/audit_sources.ts",
-    "test:video": "node --import tsx src/tests/video_domain_tests.ts",
+    "test:video-domain": "node --import tsx src/tests/video_domain_tests.ts",
+    "test:video-media": "node --import tsx src/tests/video_media_tests.ts",
+    "test:video": "npm run test:video-domain && npm run test:video-media",
     "test:all": "npm run test && npm run test:video"
   },
   "dependencies": {

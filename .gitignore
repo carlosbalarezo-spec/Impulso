@@ -47,6 +47,10 @@ next-env.d.ts
 data/db.json
 data/video-projects.json
 
+# local video artifacts and render scratch space
+/storage/
+/.video-tmp/
+
 # allow safe env template
 !.env.example
 
