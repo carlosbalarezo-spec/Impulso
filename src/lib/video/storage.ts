@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { MediaMetadata, VideoArtifact } from './types';
 
 export const VIDEO_ARTIFACT_CATEGORIES = [
+  'manifests',
   'scripts',
   'prompts',
   'source-assets',
