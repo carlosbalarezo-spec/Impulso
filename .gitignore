@@ -45,6 +45,7 @@ next-env.d.ts
 
 # local dynamic database
 data/db.json
+data/video-projects.json
 
 # allow safe env template
 !.env.example

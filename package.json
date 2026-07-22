@@ -7,8 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx src/tests/run_tests.ts",
-    "test:sources": "tsx src/tests/audit_sources.ts"
+    "test": "node --import tsx src/tests/run_tests.ts",
+    "test:sources": "node --import tsx src/tests/audit_sources.ts",
+    "test:video": "node --import tsx src/tests/video_domain_tests.ts",
+    "test:all": "npm run test && npm run test:video"
   },
   "dependencies": {
     "next": "16.2.9",
