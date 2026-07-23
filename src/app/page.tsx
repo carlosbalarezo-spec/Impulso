@@ -811,7 +811,7 @@ export default function Dashboard() {
                               color: c.status === 'approved' || c.status === 'published' ? 'var(--success)' : 'var(--text-muted)'
                             }}>{c.status}</span>
                             <span className="badge" style={getDataTypeBadgeStyle(c.dataType)}>
-                              {c.dataType.replace("_", " ")}
+                              {(c.dataType || 'UNKNOWN').replace("_", " ")}
                             </span>
                             {c.verificationStatus === 'needs_review' && (
                               <span className="badge" style={{ background: 'rgba(245,158,11,0.15)', color: 'var(--warning)' }}>
@@ -858,7 +858,7 @@ export default function Dashboard() {
                     }}>
                       <span>⚠️</span>
                       <span>
-                        <strong>DATOS DE SIMULACIÓN ({selectedCandidate.dataType}):</strong> Este tema no es una noticia verificada real. Ha sido precargado para fines de prueba.
+                        <strong>DATOS DE SIMULACIÓN ({selectedCandidate.dataType || 'UNKNOWN'}):</strong> Este tema no es una noticia verificada real. Ha sido precargado para fines de prueba.
                       </span>
                     </div>
                   )}
@@ -1674,7 +1674,7 @@ export default function Dashboard() {
                           borderRadius: '8px', marginBottom: '16px', color: 'var(--danger)', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '8px'
                         }}>
                           <span>⚠️</span>
-                          <span><strong>MODO SIMULACIÓN:</strong> Este paquete fue generado desde un candidato simulado ({cand.dataType}).</span>
+                          <span><strong>MODO SIMULACIÓN:</strong> Este paquete fue generado desde un candidato simulado ({cand.dataType || 'UNKNOWN'}).</span>
                         </div>
                       )}
 

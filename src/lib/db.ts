@@ -960,11 +960,24 @@ export function initDB(): DBData {
     const raw = fs.readFileSync(DB_FILE, 'utf-8');
     const parsed = JSON.parse(raw) as DBData;
     
-    // Check if schema requires migration (dataType missing or missing array fields)
-    if (parsed.candidates.length > 0 && typeof parsed.candidates[0].dataType === 'undefined') {
-      const initialSeed = getInitialSeed();
-      fs.writeFileSync(DB_FILE, JSON.stringify(initialSeed, null, 2), 'utf-8');
-      return initialSeed;
+    // Migrate legacy candidates missing dataType
+    let migrated = false;
+    if (parsed.candidates && Array.isArray(parsed.candidates)) {
+      for (const c of parsed.candidates) {
+        if (typeof c.dataType === 'undefined') {
+          if (c.id.startsWith('manual-')) {
+            c.dataType = 'MANUAL_URL';
+          } else if (c.isMock) {
+            c.dataType = 'MOCK';
+          } else {
+            c.dataType = 'REAL_SOURCE';
+          }
+          migrated = true;
+        }
+      }
+    }
+    if (migrated) {
+      fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf-8');
     }
     
     // Ensure array fields exist

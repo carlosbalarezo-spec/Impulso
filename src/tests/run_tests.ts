@@ -1,6 +1,9 @@
 import assert from 'assert';
 import { calculateRanking, RankingCriteria, Penalties } from '../lib/ranking';
 import { checkScriptCompliance, checkCandidateCompliance } from '../lib/compliance';
+import fs from 'fs';
+import path from 'path';
+import { initDB } from '../lib/db';
 
 console.log("=========================================");
 console.log("      RUNNING IMPULSO CORE TEST SUITE     ");
@@ -594,6 +597,85 @@ test("Editorial - Aprobación exitosa con todo en regla", () => {
 
   const val = validatePackageApproval(pkg, mockCand);
   assert.strictEqual(val.approved, true);
+});
+
+test("Database - Migración de legados sin pérdida de datos", () => {
+  const backupPath = path.join(process.cwd(), 'data', 'db_backup_test.json');
+  const dbPath = path.join(process.cwd(), 'data', 'db.json');
+  
+  let hasBackup = false;
+  if (fs.existsSync(dbPath)) {
+    fs.copyFileSync(dbPath, backupPath);
+    hasBackup = true;
+  }
+
+  try {
+    const mockDBData: any = {
+      candidates: [
+        {
+          id: "cand-first-valid",
+          title: "Simone Biles First",
+          source: "BBC Sport",
+          language: "EN",
+          date: "2026-06-13",
+          link: "https://mock.example.com",
+          verificationStatus: "source_verified",
+          summary: "Simone Biles First Summary",
+          entities: [],
+          tags: [],
+          criteria: defaultCriteria,
+          penalties: defaultPenalties,
+          scoreResult: { score: 90, breakdown: {} },
+          status: "idea",
+          isMock: true,
+          dataType: "MOCK",
+          editorialCard: {},
+          scripts: {}
+        },
+        {
+          id: "cand-second-legacy",
+          title: "Simone Biles Legacy",
+          source: "BBC Sport",
+          language: "EN",
+          date: "2026-06-13",
+          link: "https://mock.example.com",
+          verificationStatus: "source_verified",
+          summary: "Simone Biles Legacy Summary",
+          entities: [],
+          tags: [],
+          criteria: defaultCriteria,
+          penalties: defaultPenalties,
+          scoreResult: { score: 85, breakdown: {} },
+          status: "idea",
+          isMock: false,
+          editorialCard: {},
+          scripts: {}
+        }
+      ],
+      analytics: [],
+      ingestHistory: [],
+      lastIngestTime: "",
+      editorialPackages: []
+    };
+    
+    fs.writeFileSync(dbPath, JSON.stringify(mockDBData, null, 2), 'utf-8');
+
+    const result = initDB();
+
+    assert.strictEqual(result.candidates.length, 2);
+    assert.strictEqual(result.candidates[0].dataType, "MOCK");
+    assert.strictEqual(result.candidates[1].dataType, "REAL_SOURCE");
+
+    const persisted = JSON.parse(fs.readFileSync(dbPath, 'utf-8'));
+    assert.strictEqual(persisted.candidates[1].dataType, "REAL_SOURCE");
+  } finally {
+    if (hasBackup) {
+      fs.copyFileSync(backupPath, dbPath);
+      fs.unlinkSync(backupPath);
+    } else if (fs.existsSync(dbPath)) {
+      fs.unlinkSync(dbPath);
+    }
+  }
 });
 
 console.log("\n=========================================");
