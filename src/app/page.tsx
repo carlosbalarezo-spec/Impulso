@@ -828,8 +828,8 @@ export default function Dashboard() {
                           </div>
                         </div>
 
-                        <div className={`score-badge ${getScoreColorClass(c.scoreResult.score)}`}>
-                          {c.scoreResult.score}
+                        <div className={`score-badge ${getScoreColorClass(c.scoreResult?.score ?? 0)}`}>
+                          {c.scoreResult?.score ?? 0}
                         </div>
                       </div>
                     ))

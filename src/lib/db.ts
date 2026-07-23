@@ -982,6 +982,29 @@ export function initDB(): DBData {
           c.entities = [];
           migrated = true;
         }
+        if (!c.scoreResult || typeof c.scoreResult.score === 'undefined') {
+          const criteria: RankingCriteria = c.criteria || {
+            sportMentalHealth: 50,
+            publicInterest: 50,
+            sportImpact: 50,
+            publicMentalHealth: 50,
+            economicImpact: 50,
+            novelty: 50,
+            pedagogicalPotential: 50,
+            audiovisualClarity: 50,
+            brandAlignment: 50
+          };
+          const penalties: Penalties = c.penalties || {
+            isRumor: false,
+            isWeakSource: false,
+            hasDefamationRisk: false,
+            hasMinorWithoutFocus: false,
+            hasDiagnosticRisk: false,
+            hasNoOwnStance: false
+          };
+          c.scoreResult = calculateRanking(criteria, penalties, c.title || "Sin título");
+          migrated = true;
+        }
       }
     }
     if (migrated) {
