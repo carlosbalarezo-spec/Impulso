@@ -282,6 +282,7 @@ export class ManualImportAdapter implements VideoGenerationAdapter {
       running: 'running',
       completed: 'completed',
       failed: 'failed',
+      cancelled: 'cancelled',
       manual_action_required: 'manual_action_required',
     } as const;
     return {

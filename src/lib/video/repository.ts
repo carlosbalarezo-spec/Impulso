@@ -60,8 +60,12 @@ function clone<T>(value: T): T {
 
 function getDefaultStorePath(): string {
   const configured = process.env.VIDEO_PROJECT_DB_PATH?.trim();
-  if (!configured) return path.join(process.cwd(), 'data', 'video-projects.json');
-  return path.isAbsolute(configured) ? configured : path.resolve(process.cwd(), configured);
+  if (!configured) {
+    return path.join(/* turbopackIgnore: true */ process.cwd(), 'data', 'video-projects.json');
+  }
+  return path.isAbsolute(configured)
+    ? configured
+    : path.resolve(/* turbopackIgnore: true */ process.cwd(), configured);
 }
 
 function normalizeLegacyProject(value: unknown, now: string): VideoProjectRecord {
@@ -153,7 +157,9 @@ export class VideoProjectRepository {
   private readonly id: () => string;
 
   constructor(options: RepositoryOptions = {}) {
-    this.filePath = path.resolve(options.filePath ?? getDefaultStorePath());
+    this.filePath = path.resolve(
+      /* turbopackIgnore: true */ options.filePath ?? getDefaultStorePath(),
+    );
     this.now = options.now ?? (() => new Date().toISOString());
     this.id = options.id ?? randomUUID;
   }

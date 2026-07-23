@@ -62,6 +62,7 @@ export type AssetTaskStatus =
   | 'running'
   | 'completed'
   | 'failed'
+  | 'cancelled'
   | 'manual_action_required';
 
 export type VideoArtifactStatus =

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isVideoApiAuthenticationConfigured } from './apiAuth';
 
 export interface VideoRuntimeConfig {
   ffmpegPath: string;
@@ -13,6 +14,7 @@ export interface VideoRuntimeConfig {
   enableVideoUse: boolean;
   enableExternalVideoGeneration: boolean;
   remotionLicenseAcknowledged: boolean;
+  apiAuthenticationConfigured: boolean;
   aiVideoProvider?: string;
   aiVideoApiBaseUrl?: string;
   aiVideoApiKey?: string;
@@ -32,18 +34,25 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
   return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
 }
 
-function parsePositiveInteger(value: string | undefined, fallback: number, name: string): number {
+function parsePositiveInteger(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+  maximum: number,
+): number {
   if (value === undefined || value.trim() === '') return fallback;
   const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new Error(`${name} must be a positive integer`);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > maximum) {
+    throw new Error(`${name} must be a positive integer no greater than ${maximum}`);
   }
   return parsed;
 }
 
 function resolveConfiguredPath(value: string | undefined, fallback: string): string {
   const selected = value?.trim() || fallback;
-  return path.isAbsolute(selected) ? path.normalize(selected) : path.resolve(process.cwd(), selected);
+  return path.isAbsolute(selected)
+    ? path.normalize(selected)
+    : path.resolve(/* turbopackIgnore: true */ process.cwd(), selected);
 }
 
 export function loadVideoConfig(
@@ -58,16 +67,19 @@ export function loadVideoConfig(
       environment.VIDEO_MAX_UPLOAD_BYTES,
       200 * 1024 * 1024,
       'VIDEO_MAX_UPLOAD_BYTES',
+      2 * 1024 * 1024 * 1024,
     ),
     maxConcurrentRenderJobs: parsePositiveInteger(
       environment.MAX_CONCURRENT_RENDER_JOBS,
       1,
       'MAX_CONCURRENT_RENDER_JOBS',
+      8,
     ),
     maxConcurrentGenerationJobs: parsePositiveInteger(
       environment.MAX_CONCURRENT_GENERATION_JOBS,
       2,
       'MAX_CONCURRENT_GENERATION_JOBS',
+      16,
     ),
     enableRemotion: parseBoolean(environment.ENABLE_REMOTION, false),
     enableHyperframes: parseBoolean(environment.ENABLE_HYPERFRAMES, false),
@@ -80,6 +92,7 @@ export function loadVideoConfig(
       environment.IMPULSO_REMOTION_LICENSE_ACK,
       false,
     ),
+    apiAuthenticationConfigured: isVideoApiAuthenticationConfigured(environment),
     aiVideoProvider: environment.AI_VIDEO_PROVIDER?.trim() || undefined,
     aiVideoApiBaseUrl: environment.AI_VIDEO_API_BASE_URL?.trim() || undefined,
     aiVideoApiKey: environment.AI_VIDEO_API_KEY?.trim() || undefined,
@@ -99,6 +112,14 @@ export function getSafeConfigurationHealth(config: VideoRuntimeConfig): Configur
       message: 'Project-scoped storage path configured.',
     },
   ];
+
+  checks.push({
+    name: 'api_authentication',
+    status: config.apiAuthenticationConfigured ? 'ready' : 'configuration_required',
+    message: config.apiAuthenticationConfigured
+      ? 'Video API bearer authentication is configured.'
+      : 'Set IMPULSO_VIDEO_API_TOKEN before enabling video API writes.',
+  });
 
   checks.push({
     name: 'remotion',

@@ -269,9 +269,11 @@ try {
       AI_VIDEO_PROVIDER: 'seedance',
       AI_VIDEO_API_BASE_URL: 'https://api.example.test',
       AI_VIDEO_API_KEY: 'super-secret-token',
+      IMPULSO_VIDEO_API_TOKEN: 'another-super-secret-token-value-123',
     });
     const serializedHealth = JSON.stringify(getSafeConfigurationHealth(config));
     assert.equal(serializedHealth.includes('super-secret-token'), false);
+    assert.equal(serializedHealth.includes('another-super-secret-token-value-123'), false);
     assert.equal(getSafeConfigurationHealth(config).status, 'ready');
   });
 } finally {

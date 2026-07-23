@@ -32,6 +32,7 @@ export type ExternalGenerationState =
   | 'running'
   | 'completed'
   | 'failed'
+  | 'cancelled'
   | 'manual_action_required'
   | 'configuration_required'
   | 'provider_unavailable';
