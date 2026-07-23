@@ -3,10 +3,11 @@
 import { useState, useEffect } from 'react';
 import { Candidate, AnalyticsRecord, IngestionLog, EditorialPackage } from '@/lib/db';
 import { checkScriptCompliance, checkCandidateCompliance, ComplianceReport } from '@/lib/compliance';
+import VideoProductionPanel from './video-production-panel';
 
 export default function Dashboard() {
   // Navigation / Tabs
-  const [activeNav, setActiveNav] = useState<'radar' | 'cola' | 'calendario' | 'analytics' | 'editorial'>('radar');
+  const [activeNav, setActiveNav] = useState<'radar' | 'cola' | 'calendario' | 'analytics' | 'editorial' | 'video'>('radar');
   
   // Data State
   const [candidates, setCandidates] = useState<Candidate[]>([]);
@@ -483,6 +484,15 @@ export default function Dashboard() {
                 Paquete Editorial
               </button>
             </li>
+            <li>
+              <button
+                className={`nav-item ${activeNav === 'video' ? 'active' : ''}`}
+                onClick={() => { setActiveNav('video'); setShowManualForm(false); }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3Z"/></svg>
+                Producción de Video
+              </button>
+            </li>
           </ul>
         </nav>
 
@@ -511,6 +521,10 @@ export default function Dashboard() {
         </div>
 
         {/* SECTION 1: RADAR DIARIO */}
+        {activeNav === 'video' && (
+          <VideoProductionPanel editorialPackages={editorialPackages} notify={showNotification} />
+        )}
+
         {activeNav === 'radar' && (
           <div>
             <div className="header-actions">
