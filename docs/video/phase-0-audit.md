@@ -1,7 +1,7 @@
 # IMP-AG-0003 — Fase 0: auditoría y plan de integración de video
 
-Fecha de auditoría: 2026-07-22  
-Rama de trabajo: `feat/imp-ag-0003-video-orchestration`  
+Fecha de auditoría: 2026-07-22
+Rama de trabajo: `feat/imp-ag-0003-video-orchestration`
 Baseline: `6205d54175cdf36fbd5799c7f107428596d17a47`
 
 ## Fuente efectiva
