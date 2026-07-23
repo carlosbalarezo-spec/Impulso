@@ -18,7 +18,8 @@
     "test:video-orchestrator": "node --import tsx src/tests/video_orchestrator_tests.ts",
     "test:video-api": "node --import tsx src/tests/video_api_tests.ts",
     "test:video-qa": "node --import tsx src/tests/video_qa_tests.ts",
-    "test:video": "npm run test:video-domain && npm run test:video-media && npm run test:video-provider && npm run test:video-composition && npm run test:video-footage && npm run test:video-orchestrator && npm run test:video-api && npm run test:video-qa",
+    "test:video-e2e": "node --import tsx src/tests/video_e2e_tests.ts",
+    "test:video": "npm run test:video-domain && npm run test:video-media && npm run test:video-provider && npm run test:video-composition && npm run test:video-footage && npm run test:video-orchestrator && npm run test:video-api && npm run test:video-qa && npm run test:video-e2e",
     "test:all": "npm run test && npm run test:video"
   },
   "dependencies": {

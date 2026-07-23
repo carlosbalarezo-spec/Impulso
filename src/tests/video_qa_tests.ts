@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FFmpegService } from '../lib/video/ffmpeg';
 import { VideoGovernanceError, VideoGovernanceService } from '../lib/video/governance';
-import { sha256Text, sha256Value } from '../lib/video/integrity';
+import { sha256SceneEditorialPlan, sha256Text } from '../lib/video/integrity';
 import { evaluateAutomatedQA, VideoQAService } from '../lib/video/qa';
 import { VideoProjectRepository } from '../lib/video/repository';
 import { runProcess } from '../lib/video/processRunner';
@@ -102,7 +102,7 @@ async function main(): Promise<void> {
     project = repository.addArtifact(project.id, artifact, project.revision);
     const evidence: RenderEvidence = {
       narrationScriptSha256: sha256Text(manifest.narration.script),
-      sceneManifestSha256: sha256Value(manifest.scenes),
+      sceneManifestSha256: sha256SceneEditorialPlan(manifest.scenes),
       subtitleCues: manifest.scenes.map((scene, index) => ({
         sceneId: scene.id,
         startSeconds: index,

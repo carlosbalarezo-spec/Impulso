@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { checkScriptCompliance } from '../compliance';
 import type { FFmpegService, FootageInspection, MediaQualityAnalysis } from './ffmpeg';
-import { sha256Text, sha256Value } from './integrity';
+import { sha256SceneEditorialPlan, sha256Text } from './integrity';
 import type { VideoProjectRepository } from './repository';
 import type { VideoAssetStorage } from './storage';
 import { checksumFile } from './storage';
@@ -190,10 +190,10 @@ export function evaluateAutomatedQA(input: {
   ));
   checks.push(result(
     'scene_manifest_correspondence',
-    evidence?.sceneManifestSha256 === sha256Value(manifest.scenes),
+    evidence?.sceneManifestSha256 === sha256SceneEditorialPlan(manifest.scenes),
     'Rendered scene evidence must match the approved scene manifest.',
     evidence?.sceneManifestSha256 ?? 'missing',
-    sha256Value(manifest.scenes),
+    sha256SceneEditorialPlan(manifest.scenes),
   ));
   const compliance = checkScriptCompliance(
     [manifest.title, manifest.narration.script, ...manifest.scenes.flatMap((scene) => scene.onScreenText)].join(' | '),

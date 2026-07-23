@@ -8,6 +8,7 @@ import { VideoProjectRepository } from './repository';
 import { VideoAssetStorage } from './storage';
 import { VideoQAService } from './qa';
 import { VideoGovernanceService } from './governance';
+import { NativeVideoRenderService } from './renderService';
 
 const config = loadVideoConfig();
 const repository = new VideoProjectRepository();
@@ -25,6 +26,10 @@ const orchestrator = new VideoOrchestrationService(
 const manualImport = new ManualImportAdapter(repository, storage, ffmpeg);
 const qa = new VideoQAService(repository, storage, ffmpeg);
 const governance = new VideoGovernanceService(repository);
+const render = new NativeVideoRenderService(repository, storage, ffmpeg, {
+  temporaryDirectory: config.renderTempPath,
+  maxConcurrentJobs: config.maxConcurrentRenderJobs,
+});
 
 export function getVideoServerRuntime(): {
   config: typeof config;
@@ -35,6 +40,17 @@ export function getVideoServerRuntime(): {
   manualImport: typeof manualImport;
   qa: typeof qa;
   governance: typeof governance;
+  render: typeof render;
 } {
-  return { config, repository, storage, ffmpeg, orchestrator, manualImport, qa, governance };
+  return {
+    config,
+    repository,
+    storage,
+    ffmpeg,
+    orchestrator,
+    manualImport,
+    qa,
+    governance,
+    render,
+  };
 }

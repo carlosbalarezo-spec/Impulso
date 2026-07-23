@@ -295,18 +295,59 @@ export default function VideoProductionPanel({
     }
   };
 
-  const renderOrQAAction = async (kind: 'preview' | 'final' | 'qa' | 'approve'): Promise<void> => {
+  const renderOrQAAction = async (
+    kind: 'preview' | 'final' | 'qa' | 'approve' | 'reject' | 'export',
+  ): Promise<void> => {
     if (!selectedProject) return;
     const endpoints = {
       preview: '/render/preview',
       final: '/render/final',
       qa: '/qa/run',
       approve: '/approve',
+      reject: '/reject',
+      export: '/export',
     } as const;
     await projectAction(kind, endpoints[kind], {
       expectedRevision: selectedProject.revision,
-      notes: kind === 'approve' ? reviewNotes : undefined,
+      notes: ['approve', 'reject'].includes(kind) ? reviewNotes : undefined,
     });
+  };
+
+  const downloadApprovedExport = async (): Promise<void> => {
+    if (!selectedProject) return;
+    const exportRecord = selectedProject.exports.at(-1);
+    if (!exportRecord || selectedProject.pipelineState !== 'exported') {
+      notify('error', 'No existe un export aprobado disponible.');
+      return;
+    }
+    setBusyAction('download');
+    try {
+      if (!credential.trim()) throw new Error('Ingresa una credencial de producción para continuar.');
+      const response = await fetch(
+        `/api/video-projects/${selectedProject.id}/artifacts/${exportRecord.artifactId}/download`,
+        { headers: { Authorization: `Bearer ${credential.trim()}` } },
+      );
+      if (!response.ok) {
+        const value = await response.json().catch(() => null) as unknown;
+        throw new Error(
+          isRecord(value) && typeof value.error === 'string'
+            ? value.error
+            : `Error HTTP ${response.status}`,
+        );
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = exportRecord.filename;
+      anchor.click();
+      URL.revokeObjectURL(objectUrl);
+      notify('success', 'Export aprobado descargado con verificación de integridad.');
+    } catch (error) {
+      notify('error', error instanceof Error ? error.message : 'No se pudo descargar el export.');
+    } finally {
+      setBusyAction('');
+    }
   };
 
   return (
@@ -433,9 +474,9 @@ export default function VideoProductionPanel({
                   <button className="btn btn-secondary" type="button" onClick={() => void projectAction('validar', '/manifest/validate', {})}>Validar</button>
                   <button className="btn" type="button" disabled={selectedProject.pipelineState !== 'manifest_review'} onClick={() => void projectAction('aprobar producción', '/approve-production', { expectedRevision: selectedProject.revision })}>Aprobar producción</button>
                   <button className="btn" type="button" disabled={selectedProject.pipelineState !== 'approved_for_production'} onClick={() => void projectAction('planificar assets', '/assets/plan', { expectedRevision: selectedProject.revision })}>Planificar assets</button>
-                  <button className="btn btn-secondary" type="button" onClick={() => void renderOrQAAction('preview')}>Preview</button>
-                  <button className="btn btn-secondary" type="button" onClick={() => void renderOrQAAction('final')}>Render final</button>
-                  <button className="btn btn-secondary" type="button" onClick={() => void renderOrQAAction('qa')}>Ejecutar QA</button>
+                  <button className="btn btn-secondary" type="button" disabled={!['asset_planning', 'assets_ready', 'qa_failed', 'human_review', 'render_failed'].includes(selectedProject.pipelineState)} onClick={() => void renderOrQAAction('preview')}>Preview</button>
+                  <button className="btn btn-secondary" type="button" disabled={!['asset_planning', 'assets_ready', 'qa_failed', 'human_review', 'render_failed'].includes(selectedProject.pipelineState)} onClick={() => void renderOrQAAction('final')}>Render final</button>
+                  <button className="btn btn-secondary" type="button" disabled={selectedProject.pipelineState !== 'automated_qa'} onClick={() => void renderOrQAAction('qa')}>Ejecutar QA</button>
                 </div>
               </div>
 
@@ -520,7 +561,12 @@ export default function VideoProductionPanel({
                   <h2>Aprobación humana</h2>
                   <p className="video-muted">El export sólo se habilita tras QA y aprobación explícita vinculada al checksum.</p>
                   <textarea className="form-textarea" rows={4} value={reviewNotes} onChange={(event) => setReviewNotes(event.target.value)} placeholder="Notas de revisión obligatorias" />
-                  <button className="btn" type="button" disabled={selectedProject.pipelineState !== 'human_review' || !reviewNotes.trim()} onClick={() => void renderOrQAAction('approve')}>Aprobar render</button>
+                  <div className="video-inline-actions wrap">
+                    <button className="btn" type="button" disabled={selectedProject.pipelineState !== 'human_review' || !reviewNotes.trim()} onClick={() => void renderOrQAAction('approve')}>Aprobar render</button>
+                    <button className="btn btn-secondary" type="button" disabled={selectedProject.pipelineState !== 'human_review' || !reviewNotes.trim()} onClick={() => void renderOrQAAction('reject')}>Rechazar render</button>
+                    <button className="btn btn-secondary" type="button" disabled={selectedProject.pipelineState !== 'approved'} onClick={() => void renderOrQAAction('export')}>Registrar export</button>
+                    <button className="btn btn-secondary" type="button" disabled={selectedProject.pipelineState !== 'exported' || busyAction === 'download'} onClick={() => void downloadApprovedExport()}>Descargar aprobado</button>
+                  </div>
                 </div>
               </div>
             </>

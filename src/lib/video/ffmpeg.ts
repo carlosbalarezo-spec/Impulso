@@ -444,6 +444,80 @@ export class FFmpegService {
     );
   }
 
+  async renderBrandedCanvas(
+    outputPath: string,
+    format: Pick<VideoFormat, 'width' | 'height' | 'fps'>,
+    durationSeconds: number,
+    signal?: AbortSignal,
+  ): Promise<FootageInspection> {
+    for (const [label, value] of Object.entries({
+      width: format.width,
+      height: format.height,
+      fps: format.fps,
+    })) {
+      assertFiniteRange(value, 1, label === 'fps' ? 120 : 8192, `Canvas ${label}`);
+    }
+    assertFiniteRange(durationSeconds, 0.5, 6 * 60 * 60, 'Canvas duration');
+    prepareOutputPath(outputPath);
+    const gradient = [
+      `s=${Math.round(format.width)}x${Math.round(format.height)}`,
+      `r=${format.fps}`,
+      `d=${durationSeconds}`,
+      'c0=0x050816',
+      'c1=0x312e81',
+      'c2=0x065f46',
+      'n=3',
+      'speed=1',
+      'type=spiral',
+    ].join(':');
+    await runProcess({
+      command: this.ffmpegPath,
+      args: [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `gradients=${gradient}`,
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=channel_layout=stereo:sample_rate=48000',
+        '-t',
+        String(durationSeconds),
+        '-map',
+        '0:v:0',
+        '-map',
+        '1:a:0',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'medium',
+        '-crf',
+        '20',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-ar',
+        '48000',
+        '-movflags',
+        '+faststart',
+        '-shortest',
+        outputPath,
+      ],
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024,
+      signal,
+    });
+    return await this.validateMedia(outputPath, 'video');
+  }
+
   async trimVideo(
     inputPath: string,
     outputPath: string,

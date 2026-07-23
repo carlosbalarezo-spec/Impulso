@@ -27,7 +27,8 @@ export class VideoStorageError extends Error {
       | 'INVALID_IDENTIFIER'
       | 'INVALID_STORAGE_KEY'
       | 'INVALID_SOURCE_FILE'
-      | 'ARTIFACT_NOT_FOUND',
+      | 'ARTIFACT_NOT_FOUND'
+      | 'ARTIFACT_INTEGRITY_MISMATCH',
     message: string,
   ) {
     super(message);
@@ -195,7 +196,7 @@ export class VideoAssetStorage {
     manifestVersion: number;
     category: Extract<VideoArtifactCategory, 'scripts' | 'prompts' | 'subtitles' | 'qa' | 'logs'>;
     text: string;
-    extension: '.txt' | '.json' | '.srt' | '.log';
+    extension: '.txt' | '.json' | '.srt' | '.ass' | '.log';
     producingTool: string;
     provenance: VideoArtifact['provenance'];
   }): Promise<VideoArtifact> {

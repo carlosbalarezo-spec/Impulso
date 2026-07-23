@@ -7,6 +7,7 @@ import { MediaValidationError } from './ffmpeg';
 import { VideoStorageError } from './storage';
 import { VideoQAError } from './qa';
 import { VideoGovernanceError } from './governance';
+import { VideoRenderError } from './renderService';
 
 export class VideoApiInputError extends Error {
   constructor(message: string) {
@@ -90,7 +91,18 @@ export function videoApiErrorResponse(error: unknown): NextResponse {
       { status },
     );
   }
-  if (error instanceof ManifestBuildError || error instanceof MediaValidationError || error instanceof VideoStorageError) {
+  if (error instanceof VideoStorageError) {
+    const status = error.code === 'ARTIFACT_NOT_FOUND'
+      ? 404
+      : error.code === 'ARTIFACT_INTEGRITY_MISMATCH'
+        ? 409
+        : 400;
+    return NextResponse.json(
+      { success: false, error: error.message, code: error.code },
+      { status },
+    );
+  }
+  if (error instanceof ManifestBuildError || error instanceof MediaValidationError) {
     return NextResponse.json(
       { success: false, error: error.message, code: error.code },
       { status: 400 },
@@ -101,6 +113,22 @@ export function videoApiErrorResponse(error: unknown): NextResponse {
     return NextResponse.json(
       { success: false, error: error.message, code: error.code },
       { status },
+    );
+  }
+  if (error instanceof VideoRenderError) {
+    const status = error.code === 'NARRATION_NOT_FOUND'
+      ? 404
+      : error.code === 'CONCURRENCY_LIMIT'
+        ? 429
+        : error.code === 'RENDER_FAILED'
+          ? 500
+          : 409;
+    return NextResponse.json(
+      { success: false, error: error.message, code: error.code },
+      {
+        status,
+        headers: status === 429 ? { 'Retry-After': '5' } : undefined,
+      },
     );
   }
   void error;
