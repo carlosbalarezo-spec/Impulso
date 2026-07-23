@@ -44,6 +44,8 @@ function createRecord(): VideoProjectRecord {
     costs: [],
     operations: [],
     editDecisions: [],
+    humanReviews: [],
+    exports: [],
     transitions: [],
     createdAt: manifest.createdAt,
     updatedAt: manifest.updatedAt,
@@ -210,17 +212,21 @@ test('Repository migrates an unversioned store without resetting project data', 
         costs: undefined,
         operations: undefined,
         editDecisions: undefined,
+        humanReviews: undefined,
+        exports: undefined,
       },
     ],
   };
   const result = migrateVideoStore(legacy, '2026-07-22T12:02:00.000Z');
   assert.equal(result.migrated, true);
-  assert.equal(result.document.schemaVersion, 2);
+  assert.equal(result.document.schemaVersion, 3);
   assert.equal(result.document.projects[0].manifest.title, record.manifest.title);
   assert.equal(result.document.projects[0].revision, 1);
   assert.deepEqual(result.document.projects[0].artifacts, []);
   assert.deepEqual(result.document.projects[0].operations, []);
   assert.deepEqual(result.document.projects[0].editDecisions, []);
+  assert.deepEqual(result.document.projects[0].humanReviews, []);
+  assert.deepEqual(result.document.projects[0].exports, []);
 });
 
 test('Repository refuses corrupt JSON instead of silently deleting it', () => {

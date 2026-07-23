@@ -1,4 +1,4 @@
-export const VIDEO_STORE_SCHEMA_VERSION = 2 as const;
+export const VIDEO_STORE_SCHEMA_VERSION = 3 as const;
 
 export type VideoPlatform =
   | 'tiktok'
@@ -305,12 +305,32 @@ export interface RenderConfiguration {
   audioCodec?: 'aac' | 'opus' | 'pcm_s16le';
 }
 
+export interface RenderEvidence {
+  narrationScriptSha256: string;
+  sceneManifestSha256: string;
+  subtitleCues: Array<{
+    sceneId: string;
+    startSeconds: number;
+    endSeconds: number;
+    textSha256: string;
+  }>;
+  citationOverlays: Array<{
+    sceneId: string;
+    sourceId: string;
+    startSeconds: number;
+    endSeconds: number;
+    textSha256: string;
+  }>;
+  syntheticDisclosureRendered: boolean;
+}
+
 export interface RenderJob {
   id: string;
   projectId: string;
   manifestVersion: number;
   inputAssetHashes: Record<string, string>;
   renderEngine: 'remotion' | 'hyperframes' | 'ffmpeg';
+  mode: 'preview' | 'final';
   configuration: RenderConfiguration;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   startedAt?: string;
@@ -320,6 +340,7 @@ export interface RenderJob {
   checksumSha256?: string;
   failure?: StructuredPipelineError;
   retryCount: number;
+  evidence?: RenderEvidence;
   createdAt: string;
   updatedAt: string;
 }
@@ -344,6 +365,8 @@ export type QACheckName =
   | 'prohibited_language'
   | 'unresolved_safety_flags'
   | 'minors_review'
+  | 'synthetic_media_disclosure'
+  | 'asset_rights'
   | 'final_export_integrity';
 
 export interface QACheckResult {
@@ -363,8 +386,36 @@ export interface VideoQAReport {
   checks: QACheckResult[];
   generatedAt: string;
   completedAt?: string;
+  renderChecksumSha256?: string;
   approvedBy?: string;
   approvalNotes?: string;
+}
+
+export interface HumanReviewRecord {
+  id: string;
+  projectId: string;
+  renderJobId: string;
+  qaReportId: string;
+  manifestVersion: number;
+  renderChecksumSha256: string;
+  decision: 'approved' | 'rejected';
+  reviewer: string;
+  reviewerRole: 'approver' | 'admin';
+  notes: string;
+  reviewedAt: string;
+}
+
+export interface VideoExportRecord {
+  id: string;
+  projectId: string;
+  renderJobId: string;
+  artifactId: string;
+  manifestVersion: number;
+  renderChecksumSha256: string;
+  humanReviewId: string;
+  filename: string;
+  exportedBy: string;
+  exportedAt: string;
 }
 
 export interface StateTransition {
@@ -418,6 +469,8 @@ export interface VideoProjectRecord {
   costs: ProductionCostRecord[];
   operations: MediaOperationRecord[];
   editDecisions: EditDecisionRecord[];
+  humanReviews: HumanReviewRecord[];
+  exports: VideoExportRecord[];
   transitions: StateTransition[];
   budget?: {
     currency: string;

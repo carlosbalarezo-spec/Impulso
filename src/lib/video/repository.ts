@@ -8,6 +8,7 @@ import {
 import {
   VIDEO_STORE_SCHEMA_VERSION,
   type EditDecisionRecord,
+  type HumanReviewRecord,
   type MediaOperationRecord,
   type PipelineState,
   type ProductionCostRecord,
@@ -15,6 +16,7 @@ import {
   type StateTransition,
   type TransitionContext,
   type VideoArtifact,
+  type VideoExportRecord,
   type VideoProjectManifest,
   type VideoProjectRecord,
   type VideoQAReport,
@@ -91,6 +93,13 @@ function normalizeLegacyProject(value: unknown, now: string): VideoProjectRecord
     );
   }
 
+  const renderJobs = Array.isArray(candidate.renderJobs)
+    ? candidate.renderJobs.map((job) => ({
+        ...clone(job),
+        mode: job.mode === 'final' ? 'final' as const : 'preview' as const,
+      }))
+    : [];
+
   return {
     id: candidate.id,
     revision: Number.isInteger(candidate.revision) && (candidate.revision ?? 0) > 0
@@ -99,11 +108,13 @@ function normalizeLegacyProject(value: unknown, now: string): VideoProjectRecord
     manifest: clone(candidate.manifest),
     pipelineState: candidate.pipelineState ?? 'editorial_ready',
     artifacts: Array.isArray(candidate.artifacts) ? clone(candidate.artifacts) : [],
-    renderJobs: Array.isArray(candidate.renderJobs) ? clone(candidate.renderJobs) : [],
+    renderJobs,
     qaReports: Array.isArray(candidate.qaReports) ? clone(candidate.qaReports) : [],
     costs: Array.isArray(candidate.costs) ? clone(candidate.costs) : [],
     operations: Array.isArray(candidate.operations) ? clone(candidate.operations) : [],
     editDecisions: Array.isArray(candidate.editDecisions) ? clone(candidate.editDecisions) : [],
+    humanReviews: Array.isArray(candidate.humanReviews) ? clone(candidate.humanReviews) : [],
+    exports: Array.isArray(candidate.exports) ? clone(candidate.exports) : [],
     transitions: Array.isArray(candidate.transitions) ? clone(candidate.transitions) : [],
     budget: candidate.budget ? clone(candidate.budget) : undefined,
     lastError: candidate.lastError ? clone(candidate.lastError) : undefined,
@@ -230,6 +241,8 @@ export class VideoProjectRepository {
       costs: [],
       operations: [],
       editDecisions: [],
+      humanReviews: [],
+      exports: [],
       transitions: [initialTransition],
       budget: options.budget ? clone(options.budget) : undefined,
       createdAt: timestamp,
@@ -394,6 +407,34 @@ export class VideoProjectRepository {
         operations: [...project.operations, ...clone(result.operations)],
         editDecisions: [...project.editDecisions, clone(result.decision)],
       };
+    });
+  }
+
+  addHumanReview(
+    projectId: string,
+    review: HumanReviewRecord,
+    expectedRevision: number,
+  ): VideoProjectRecord {
+    return this.update(projectId, expectedRevision, (project) => {
+      if (review.projectId !== projectId) throw new Error('Human review project ID mismatch');
+      if (project.humanReviews.some((item) => item.id === review.id)) {
+        throw new Error(`Human review already exists: ${review.id}`);
+      }
+      return { ...project, humanReviews: [...project.humanReviews, clone(review)] };
+    });
+  }
+
+  addExport(
+    projectId: string,
+    exportRecord: VideoExportRecord,
+    expectedRevision: number,
+  ): VideoProjectRecord {
+    return this.update(projectId, expectedRevision, (project) => {
+      if (exportRecord.projectId !== projectId) throw new Error('Export project ID mismatch');
+      if (project.exports.some((item) => item.id === exportRecord.id)) {
+        throw new Error(`Export already exists: ${exportRecord.id}`);
+      }
+      return { ...project, exports: [...project.exports, clone(exportRecord)] };
     });
   }
 

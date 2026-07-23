@@ -5,6 +5,8 @@ import { VideoApiAuthError } from './apiAuth';
 import { VideoRepositoryError } from './repository';
 import { MediaValidationError } from './ffmpeg';
 import { VideoStorageError } from './storage';
+import { VideoQAError } from './qa';
+import { VideoGovernanceError } from './governance';
 
 export class VideoApiInputError extends Error {
   constructor(message: string) {
@@ -92,6 +94,13 @@ export function videoApiErrorResponse(error: unknown): NextResponse {
     return NextResponse.json(
       { success: false, error: error.message, code: error.code },
       { status: 400 },
+    );
+  }
+  if (error instanceof VideoQAError || error instanceof VideoGovernanceError) {
+    const status = error.code.includes('NOT_FOUND') ? 404 : 409;
+    return NextResponse.json(
+      { success: false, error: error.message, code: error.code },
+      { status },
     );
   }
   void error;

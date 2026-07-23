@@ -53,6 +53,15 @@ export interface FootageInspection {
   warnings: string[];
 }
 
+export interface MediaQualityAnalysis {
+  integratedLufs?: number;
+  truePeakDb?: number;
+  maximumVolumeDb?: number;
+  silenceDurationSeconds: number;
+  blackDurationSeconds: number;
+  frozenDurationSeconds: number;
+}
+
 export interface FFmpegServiceOptions {
   ffmpegPath?: string;
   ffprobePath?: string;
@@ -109,6 +118,24 @@ function parseFrameRate(value: string | undefined): number | undefined {
   }
   const fps = numerator / denominator;
   return fps > 0 ? Math.round(fps * 1000) / 1000 : undefined;
+}
+
+function lastRegexNumber(text: string, expression: RegExp): number | undefined {
+  let result: number | undefined;
+  for (const match of text.matchAll(expression)) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed)) result = parsed;
+  }
+  return result;
+}
+
+function sumRegexNumbers(text: string, expression: RegExp): number {
+  let result = 0;
+  for (const match of text.matchAll(expression)) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed)) result += parsed;
+  }
+  return Math.round(result * 1000) / 1000;
 }
 
 function inferMimeType(formatName: string, stream: ProbeStream | undefined): string | undefined {
@@ -722,6 +749,82 @@ export class FFmpegService {
       signal,
     });
     return await this.validateMedia(outputPath, 'image', 20 * 1024 * 1024);
+  }
+
+  async analyzeQuality(
+    inputPath: string,
+    signal?: AbortSignal,
+  ): Promise<MediaQualityAnalysis> {
+    const inspection = await this.validateMedia(inputPath, 'video');
+    const videoAnalysis = runProcess({
+      command: this.ffmpegPath,
+      args: [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'info',
+        '-i',
+        inputPath,
+        '-map',
+        '0:v:0',
+        '-an',
+        '-vf',
+        'blackdetect=d=0.2:pix_th=0.10,freezedetect=n=-50dB:d=0.5',
+        '-f',
+        'null',
+        '-',
+      ],
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024,
+      signal,
+    });
+    const audioAnalysis = inspection.metadata.hasAudio
+      ? runProcess({
+          command: this.ffmpegPath,
+          args: [
+            '-nostdin',
+            '-hide_banner',
+            '-loglevel',
+            'info',
+            '-i',
+            inputPath,
+            '-map',
+            '0:a:0',
+            '-vn',
+            '-af',
+            'ebur128=peak=true,silencedetect=noise=-50dB:d=0.5,volumedetect',
+            '-f',
+            'null',
+            '-',
+          ],
+          timeoutMs: this.timeoutMs,
+          maxOutputBytes: 8 * 1024 * 1024,
+          signal,
+        })
+      : Promise.resolve(undefined);
+    const [video, audio] = await Promise.all([videoAnalysis, audioAnalysis]);
+    return {
+      integratedLufs: audio
+        ? lastRegexNumber(audio.stderr, /\bI:\s*(-?\d+(?:\.\d+)?)\s+LUFS/g)
+        : undefined,
+      truePeakDb: audio
+        ? lastRegexNumber(audio.stderr, /\bPeak:\s*(-?\d+(?:\.\d+)?)\s+dBFS/g)
+        : undefined,
+      maximumVolumeDb: audio
+        ? lastRegexNumber(audio.stderr, /max_volume:\s*(-?\d+(?:\.\d+)?)\s+dB/g)
+        : undefined,
+      silenceDurationSeconds: audio
+        ? sumRegexNumbers(audio.stderr, /silence_duration:\s*(\d+(?:\.\d+)?)/g)
+        : 0,
+      blackDurationSeconds: sumRegexNumbers(
+        video.stderr,
+        /black_duration:(\d+(?:\.\d+)?)/g,
+      ),
+      frozenDurationSeconds: sumRegexNumbers(
+        video.stderr,
+        /freeze_duration:\s*(\d+(?:\.\d+)?)/g,
+      ),
+    };
   }
 
   async concatenate(

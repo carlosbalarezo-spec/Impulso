@@ -6,6 +6,8 @@ import { ManualImportAdapter } from './manualImportAdapter';
 import { VideoOrchestrationService } from './orchestrator';
 import { VideoProjectRepository } from './repository';
 import { VideoAssetStorage } from './storage';
+import { VideoQAService } from './qa';
+import { VideoGovernanceService } from './governance';
 
 const config = loadVideoConfig();
 const repository = new VideoProjectRepository();
@@ -21,6 +23,8 @@ const orchestrator = new VideoOrchestrationService(
   getCandidateById,
 );
 const manualImport = new ManualImportAdapter(repository, storage, ffmpeg);
+const qa = new VideoQAService(repository, storage, ffmpeg);
+const governance = new VideoGovernanceService(repository);
 
 export function getVideoServerRuntime(): {
   config: typeof config;
@@ -29,6 +33,8 @@ export function getVideoServerRuntime(): {
   ffmpeg: typeof ffmpeg;
   orchestrator: typeof orchestrator;
   manualImport: typeof manualImport;
+  qa: typeof qa;
+  governance: typeof governance;
 } {
-  return { config, repository, storage, ffmpeg, orchestrator, manualImport };
+  return { config, repository, storage, ffmpeg, orchestrator, manualImport, qa, governance };
 }
