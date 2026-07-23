@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "remotion:studio": "remotion studio remotion/index.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -12,13 +13,20 @@
     "test:video-domain": "node --import tsx src/tests/video_domain_tests.ts",
     "test:video-media": "node --import tsx src/tests/video_media_tests.ts",
     "test:video-provider": "node --import tsx src/tests/video_provider_tests.ts",
-    "test:video": "npm run test:video-domain && npm run test:video-media && npm run test:video-provider",
+    "test:video-composition": "node --import tsx src/tests/video_composition_tests.ts",
+    "test:video": "npm run test:video-domain && npm run test:video-media && npm run test:video-provider && npm run test:video-composition",
     "test:all": "npm run test && npm run test:video"
   },
   "dependencies": {
+    "@remotion/bundler": "4.0.496",
+    "@remotion/cli": "4.0.496",
+    "@remotion/player": "4.0.496",
+    "@remotion/renderer": "4.0.496",
     "next": "16.2.9",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "remotion": "4.0.496",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@types/node": "^20",
