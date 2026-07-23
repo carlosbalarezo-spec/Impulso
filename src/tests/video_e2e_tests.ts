@@ -5,6 +5,7 @@ import path from 'node:path';
 import { FFmpegService } from '../lib/video/ffmpeg';
 import { VideoGovernanceService } from '../lib/video/governance';
 import { VideoOrchestrationService } from '../lib/video/orchestrator';
+import { generateSeedancePrompt } from '../lib/video/prompts';
 import { VideoQAService } from '../lib/video/qa';
 import { NativeVideoRenderService } from '../lib/video/renderService';
 import { VideoProjectRepository } from '../lib/video/repository';
@@ -158,21 +159,42 @@ async function main(): Promise<void> {
 
       project = await renderer.render({
         projectId: project.id,
-        mode: 'final',
+        mode: 'preview',
         actor: { type: 'user', id: 'editor-e2e', role: 'editor' },
         expectedRevision: project.revision,
       });
       assert.equal(project.pipelineState, 'automated_qa');
       assert.equal(project.renderJobs.length, 1);
       assert.equal(project.renderJobs[0].status, 'completed');
-      assert.equal(project.renderJobs[0].mode, 'final');
-      assert.ok(project.renderJobs[0].evidence?.citationOverlays.length);
-      assert.ok(project.renderJobs[0].evidence?.subtitleCues.length);
+      assert.equal(project.renderJobs[0].mode, 'preview');
+      const previewJob = project.renderJobs[0];
+      const previewArtifact = project.artifacts.find(
+        (artifact) => artifact.id === previewJob.outputArtifactId,
+      );
+      assert.ok(previewArtifact);
+      const storedPreviewPath = storage.resolveStorageKey(project.id, previewArtifact.storageKey);
+      project = await qa.run(project.id, previewJob.id, project.revision);
+      assert.equal(project.pipelineState, 'human_review');
+      assert.equal(project.qaReports[0].checks.some((check) => check.status === 'failed'), false);
+
+      project = await renderer.render({
+        projectId: project.id,
+        mode: 'final',
+        actor: { type: 'user', id: 'editor-e2e', role: 'editor' },
+        expectedRevision: project.revision,
+      });
+      assert.equal(project.pipelineState, 'automated_qa');
+      assert.equal(project.renderJobs.length, 2);
+      const finalJob = project.renderJobs[1];
+      assert.equal(finalJob.status, 'completed');
+      assert.equal(finalJob.mode, 'final');
+      assert.ok(finalJob.evidence?.citationOverlays.length);
+      assert.ok(finalJob.evidence?.subtitleCues.length);
       assert.equal(project.operations.at(-1)?.operation, 'render');
       assert.equal(project.costs.at(-1)?.amountStatus, 'unknown');
 
       const renderArtifact = project.artifacts.find(
-        (artifact) => artifact.id === project.renderJobs[0].outputArtifactId,
+        (artifact) => artifact.id === finalJob.outputArtifactId,
       );
       assert.ok(renderArtifact);
       const storedRenderPath = storage.resolveStorageKey(project.id, renderArtifact.storageKey);
@@ -181,9 +203,9 @@ async function main(): Promise<void> {
       assert.equal(finalInspection.metadata.height, 640);
       assert.equal(finalInspection.metadata.hasAudio, true);
 
-      const subtitleArtifact = project.artifacts.find((artifact) =>
+      const subtitleArtifact = project.artifacts.filter((artifact) =>
         artifact.storageKey.includes('/subtitles/'),
-      );
+      ).at(-1);
       assert.ok(subtitleArtifact);
       const subtitleText = fs.readFileSync(
         storage.resolveStorageKey(project.id, subtitleArtifact.storageKey),
@@ -192,18 +214,20 @@ async function main(): Promise<void> {
       assert.ok(subtitleText.includes(fixture.editorialPackage.sourceCitation.overlayCitation));
       assert.ok(subtitleText.includes('[Events]'));
 
-      project = await qa.run(project.id, project.renderJobs[0].id, project.revision);
-      const failedChecks = project.qaReports[0].checks.filter((check) => check.status === 'failed');
+      project = await qa.run(project.id, finalJob.id, project.revision);
+      const finalQA = project.qaReports.at(-1);
+      assert.ok(finalQA);
+      const failedChecks = finalQA.checks.filter((check) => check.status === 'failed');
       assert.equal(
         project.pipelineState,
         'human_review',
         JSON.stringify(failedChecks, null, 2),
       );
-      assert.equal(project.qaReports[0].checks.some((check) => check.status === 'failed'), false);
+      assert.equal(finalQA.checks.some((check) => check.status === 'failed'), false);
       project = governance.approve({
         projectId: project.id,
-        renderJobId: project.renderJobs[0].id,
-        qaReportId: project.qaReports[0].id,
+        renderJobId: finalJob.id,
+        qaReportId: finalQA.id,
         reviewer: 'approver-e2e',
         reviewerRole: 'approver',
         notes: 'E2E editorial, citation, rights and media review complete.',
@@ -218,6 +242,36 @@ async function main(): Promise<void> {
       assert.equal(project.exports.length, 1);
       assert.equal(project.exports[0].renderChecksumSha256, renderArtifact.checksumSha256);
       assert.equal(project.humanReviews[0].manifestVersion, 2);
+      if (process.env.VIDEO_E2E_WRITE_EVIDENCE === '1') {
+        const evidenceDirectory = path.resolve(process.cwd(), 'docs/video/evidence');
+        fs.mkdirSync(evidenceDirectory, { recursive: true, mode: 0o755 });
+        fs.copyFileSync(storedPreviewPath, path.join(evidenceDirectory, 'preview.mp4'));
+        fs.copyFileSync(storedRenderPath, path.join(evidenceDirectory, 'approved-export.mp4'));
+        const promptScene = project.manifest.scenes.find((scene) =>
+          ['ai_generated_video', 'mixed'].includes(scene.visualType),
+        );
+        assert.ok(promptScene);
+        const prompt = generateSeedancePrompt(project.manifest, promptScene.id, {
+          now: () => '2026-07-22T13:04:00.000Z',
+        });
+        const evidenceFiles: Record<string, unknown> = {
+          'example-manifest.json': project.manifest,
+          'example-seedance-prompt.json': prompt,
+          'example-qa-report.json': finalQA,
+          'example-export-record.json': project.exports[0],
+          'sha256sums.json': {
+            'preview.mp4': previewArtifact.checksumSha256,
+            'approved-export.mp4': renderArtifact.checksumSha256,
+          },
+        };
+        for (const [filename, value] of Object.entries(evidenceFiles)) {
+          fs.writeFileSync(
+            path.join(evidenceDirectory, filename),
+            `${JSON.stringify(value, null, 2)}\n`,
+            { encoding: 'utf8', mode: 0o644 },
+          );
+        }
+      }
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }

@@ -1,0 +1,677 @@
+{
+  "id": "impulso-e2e-project",
+  "editorialPackageId": "pkg-candidate-real-1",
+  "version": 2,
+  "title": "La presión también se entrena",
+  "slug": "preparar-decisiones-ayuda-a-gestionar-la-presion-competitiva",
+  "language": "es",
+  "format": {
+    "platform": "instagram_reel",
+    "aspectRatio": "9:16",
+    "width": 360,
+    "height": 640,
+    "targetDurationSeconds": 3,
+    "fps": 30
+  },
+  "editorialStatus": "approved",
+  "scenes": [
+    {
+      "id": "scene-01",
+      "order": 1,
+      "startTimeSeconds": 0,
+      "durationSeconds": 0.5,
+      "purpose": "hook",
+      "narrationText": "¿Qué nos enseña el caso de Preparar decisiones ayuda a gestionar la presión competitiva?",
+      "onScreenText": [
+        "La presión también se entrena"
+      ],
+      "visualType": "motion_graphics",
+      "sourceIds": [
+        "source-01"
+      ],
+      "assetTasks": [
+        {
+          "id": "scene-01-subtitle",
+          "sceneId": "scene-01",
+          "type": "subtitle",
+          "status": "completed",
+          "input": {
+            "text": "¿Qué nos enseña el caso de Preparar decisiones ayuda a gestionar la presión competitiva?",
+            "language": "ES"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-01-citation",
+          "sceneId": "scene-01",
+          "type": "citation_overlay",
+          "status": "completed",
+          "input": {
+            "sourceId": "source-01",
+            "text": "Fuente: Fuente Ejemplo"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-01-composition",
+          "sceneId": "scene-01",
+          "type": "remotion_composition",
+          "status": "completed",
+          "input": {
+            "template": "ImpulseVerticalVideo"
+          },
+          "dependencyTaskIds": [
+            "scene-01-subtitle",
+            "scene-01-citation"
+          ],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-46",
+            "kind": "video",
+            "checksumSha256": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485",
+            "metadata": {
+              "container": "mov,mp4,m4a,3gp,3g2,mj2",
+              "mimeType": "video/mp4",
+              "sizeBytes": 380723,
+              "durationSeconds": 3,
+              "width": 360,
+              "height": 640,
+              "fps": 30,
+              "videoCodec": "h264",
+              "audioCodec": "aac",
+              "hasVideo": true,
+              "hasAudio": true
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "durationSeconds": 0.2
+      },
+      "safetyFlags": []
+    },
+    {
+      "id": "scene-02",
+      "order": 2,
+      "startTimeSeconds": 0.5,
+      "durationSeconds": 0.5,
+      "purpose": "context",
+      "narrationText": "Según Fuente Ejemplo, Recientemente se dio a conocer que Un informe describe métodos de preparación de decisiones en competencia.",
+      "onScreenText": [
+        "PREPARAR DECISIONES"
+      ],
+      "visualType": "image",
+      "sourceIds": [
+        "source-01"
+      ],
+      "assetTasks": [
+        {
+          "id": "scene-02-subtitle",
+          "sceneId": "scene-02",
+          "type": "subtitle",
+          "status": "completed",
+          "input": {
+            "text": "Según Fuente Ejemplo, Recientemente se dio a conocer que Un informe describe métodos de preparación de decisiones en competencia.",
+            "language": "ES"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-02-citation",
+          "sceneId": "scene-02",
+          "type": "citation_overlay",
+          "status": "completed",
+          "input": {
+            "sourceId": "source-01",
+            "text": "Fuente: Fuente Ejemplo"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-02-composition",
+          "sceneId": "scene-02",
+          "type": "remotion_composition",
+          "status": "completed",
+          "input": {
+            "template": "ImpulseVerticalVideo"
+          },
+          "dependencyTaskIds": [
+            "scene-02-subtitle",
+            "scene-02-citation"
+          ],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-46",
+            "kind": "video",
+            "checksumSha256": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485",
+            "metadata": {
+              "container": "mov,mp4,m4a,3gp,3g2,mj2",
+              "mimeType": "video/mp4",
+              "sizeBytes": 380723,
+              "durationSeconds": 3,
+              "width": 360,
+              "height": 640,
+              "fps": 30,
+              "videoCodec": "h264",
+              "audioCodec": "aac",
+              "hasVideo": true,
+              "hasAudio": true
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "durationSeconds": 0.2
+      },
+      "safetyFlags": []
+    },
+    {
+      "id": "scene-03",
+      "order": 3,
+      "startTimeSeconds": 1,
+      "durationSeconds": 0.5,
+      "purpose": "analysis",
+      "narrationText": "Esto demuestra la presión psicológica y la necesidad de una gestión deportiva más empática.",
+      "onScreenText": [
+        "PREPARAR DECISIONES"
+      ],
+      "visualType": "talking_head",
+      "sourceIds": [
+        "source-01"
+      ],
+      "assetTasks": [
+        {
+          "id": "scene-03-subtitle",
+          "sceneId": "scene-03",
+          "type": "subtitle",
+          "status": "completed",
+          "input": {
+            "text": "Esto demuestra la presión psicológica y la necesidad de una gestión deportiva más empática.",
+            "language": "ES"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-03-citation",
+          "sceneId": "scene-03",
+          "type": "citation_overlay",
+          "status": "completed",
+          "input": {
+            "sourceId": "source-01",
+            "text": "Fuente: Fuente Ejemplo"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-03-composition",
+          "sceneId": "scene-03",
+          "type": "remotion_composition",
+          "status": "completed",
+          "input": {
+            "template": "ImpulseVerticalVideo"
+          },
+          "dependencyTaskIds": [
+            "scene-03-subtitle",
+            "scene-03-citation"
+          ],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-46",
+            "kind": "video",
+            "checksumSha256": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485",
+            "metadata": {
+              "container": "mov,mp4,m4a,3gp,3g2,mj2",
+              "mimeType": "video/mp4",
+              "sizeBytes": 380723,
+              "durationSeconds": 3,
+              "width": 360,
+              "height": 640,
+              "fps": 30,
+              "videoCodec": "h264",
+              "audioCodec": "aac",
+              "hasVideo": true,
+              "hasAudio": true
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "durationSeconds": 0.2
+      },
+      "safetyFlags": []
+    },
+    {
+      "id": "scene-04",
+      "order": 4,
+      "startTimeSeconds": 1.5,
+      "durationSeconds": 0.5,
+      "purpose": "evidence",
+      "narrationText": "Como vemos en la noticia, el rendimiento óptimo no ocurre sin una estabilidad mental previa.",
+      "onScreenText": [
+        "PREPARAR DECISIONES"
+      ],
+      "visualType": "mixed",
+      "sourceIds": [
+        "source-01"
+      ],
+      "assetTasks": [
+        {
+          "id": "scene-04-subtitle",
+          "sceneId": "scene-04",
+          "type": "subtitle",
+          "status": "completed",
+          "input": {
+            "text": "Como vemos en la noticia, el rendimiento óptimo no ocurre sin una estabilidad mental previa.",
+            "language": "ES"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-04-citation",
+          "sceneId": "scene-04",
+          "type": "citation_overlay",
+          "status": "completed",
+          "input": {
+            "sourceId": "source-01",
+            "text": "Fuente: Fuente Ejemplo"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-04-composition",
+          "sceneId": "scene-04",
+          "type": "remotion_composition",
+          "status": "completed",
+          "input": {
+            "template": "ImpulseVerticalVideo"
+          },
+          "dependencyTaskIds": [
+            "scene-04-subtitle",
+            "scene-04-citation"
+          ],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-46",
+            "kind": "video",
+            "checksumSha256": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485",
+            "metadata": {
+              "container": "mov,mp4,m4a,3gp,3g2,mj2",
+              "mimeType": "video/mp4",
+              "sizeBytes": 380723,
+              "durationSeconds": 3,
+              "width": 360,
+              "height": 640,
+              "fps": 30,
+              "videoCodec": "h264",
+              "audioCodec": "aac",
+              "hasVideo": true,
+              "hasAudio": true
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "durationSeconds": 0.2
+      },
+      "safetyFlags": []
+    },
+    {
+      "id": "scene-05",
+      "order": 5,
+      "startTimeSeconds": 2,
+      "durationSeconds": 0.5,
+      "purpose": "conclusion",
+      "narrationText": "La salud mental en el deporte no es un lujo, es una necesidad de rendimiento.",
+      "onScreenText": [
+        "PREPARAR DECISIONES"
+      ],
+      "visualType": "motion_graphics",
+      "sourceIds": [
+        "source-01"
+      ],
+      "assetTasks": [
+        {
+          "id": "scene-05-subtitle",
+          "sceneId": "scene-05",
+          "type": "subtitle",
+          "status": "completed",
+          "input": {
+            "text": "La salud mental en el deporte no es un lujo, es una necesidad de rendimiento.",
+            "language": "ES"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-05-citation",
+          "sceneId": "scene-05",
+          "type": "citation_overlay",
+          "status": "completed",
+          "input": {
+            "sourceId": "source-01",
+            "text": "Fuente: Fuente Ejemplo"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-05-composition",
+          "sceneId": "scene-05",
+          "type": "remotion_composition",
+          "status": "completed",
+          "input": {
+            "template": "ImpulseVerticalVideo"
+          },
+          "dependencyTaskIds": [
+            "scene-05-subtitle",
+            "scene-05-citation"
+          ],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-46",
+            "kind": "video",
+            "checksumSha256": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485",
+            "metadata": {
+              "container": "mov,mp4,m4a,3gp,3g2,mj2",
+              "mimeType": "video/mp4",
+              "sizeBytes": 380723,
+              "durationSeconds": 3,
+              "width": 360,
+              "height": 640,
+              "fps": 30,
+              "videoCodec": "h264",
+              "audioCodec": "aac",
+              "hasVideo": true,
+              "hasAudio": true
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "durationSeconds": 0.2
+      },
+      "safetyFlags": []
+    },
+    {
+      "id": "scene-06",
+      "order": 6,
+      "startTimeSeconds": 2.5,
+      "durationSeconds": 0.5,
+      "purpose": "call_to_action",
+      "narrationText": "¿Qué opinas sobre este caso? Cuéntanos en los comentarios.",
+      "onScreenText": [
+        "¿Qué opinas sobre este caso? Cuéntanos en los comentarios."
+      ],
+      "visualType": "motion_graphics",
+      "sourceIds": [
+        "source-01"
+      ],
+      "assetTasks": [
+        {
+          "id": "scene-06-subtitle",
+          "sceneId": "scene-06",
+          "type": "subtitle",
+          "status": "completed",
+          "input": {
+            "text": "¿Qué opinas sobre este caso? Cuéntanos en los comentarios.",
+            "language": "ES"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-06-citation",
+          "sceneId": "scene-06",
+          "type": "citation_overlay",
+          "status": "completed",
+          "input": {
+            "sourceId": "source-01",
+            "text": "Fuente: Fuente Ejemplo"
+          },
+          "dependencyTaskIds": [],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-45",
+            "kind": "subtitle",
+            "checksumSha256": "66703ee83b9465fff9f8cd663dd829f8e08ab694d9b34eaf5b3bc888b48b8eef",
+            "metadata": {
+              "mimeType": "text/plain",
+              "sizeBytes": 2680
+            }
+          }
+        },
+        {
+          "id": "scene-06-composition",
+          "sceneId": "scene-06",
+          "type": "remotion_composition",
+          "status": "completed",
+          "input": {
+            "template": "ImpulseVerticalVideo"
+          },
+          "dependencyTaskIds": [
+            "scene-06-subtitle",
+            "scene-06-citation"
+          ],
+          "retryCount": 0,
+          "createdAt": "2026-07-22T13:00:00.000Z",
+          "updatedAt": "2026-07-22T13:01:00.000Z",
+          "output": {
+            "artifactId": "artifact-46",
+            "kind": "video",
+            "checksumSha256": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485",
+            "metadata": {
+              "container": "mov,mp4,m4a,3gp,3g2,mj2",
+              "mimeType": "video/mp4",
+              "sizeBytes": 380723,
+              "durationSeconds": 3,
+              "width": 360,
+              "height": 640,
+              "fps": 30,
+              "videoCodec": "h264",
+              "audioCodec": "aac",
+              "hasVideo": true,
+              "hasAudio": true
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "none",
+        "durationSeconds": 0
+      },
+      "safetyFlags": []
+    }
+  ],
+  "sources": [
+    {
+      "id": "source-01",
+      "sourceName": "Fuente Ejemplo",
+      "sourceUrl": "https://example.com/report",
+      "sourceType": "REAL_SOURCE",
+      "verificationStatus": "source_verified",
+      "narrativeCitation": "Según Fuente Ejemplo, ",
+      "overlayCitation": "Fuente: Fuente Ejemplo",
+      "capturedAt": "2026-07-22T10:00:00.000Z"
+    }
+  ],
+  "narration": {
+    "language": "es",
+    "script": "¿Qué nos enseña el caso de Preparar decisiones ayuda a gestionar la presión competitiva? Según Fuente Ejemplo, Recientemente se dio a conocer que Un informe describe métodos de preparación de decisiones en competencia. Esto demuestra la presión psicológica y la necesidad de una gestión deportiva más empática. Como vemos en la noticia, el rendimiento óptimo no ocurre sin una estabilidad mental previa. La salud mental en el deporte no es un lujo, es una necesidad de rendimiento. ¿Qué opinas sobre este caso? Cuéntanos en los comentarios.",
+    "asset": {
+      "artifactId": "artifact-7",
+      "kind": "audio",
+      "checksumSha256": "a5bb22a2f305eaf6aa4880305ddccb0656f9dfa80d6c7ef6e61d6c65fe0c8420",
+      "metadata": {
+        "container": "wav",
+        "mimeType": "audio/wav",
+        "sizeBytes": 1152102,
+        "durationSeconds": 3,
+        "audioCodec": "pcm_s16le",
+        "hasVideo": false,
+        "hasAudio": true
+      }
+    }
+  },
+  "globalVisualDirection": {
+    "brand": "impulso",
+    "palette": [
+      "#050816",
+      "#34d399",
+      "#f8fafc"
+    ],
+    "typography": [
+      "Inter",
+      "Arial"
+    ],
+    "tone": "editorial, claro y sobrio",
+    "syntheticMediaDisclosure": false
+  },
+  "createdAt": "2026-07-22T13:00:00.000Z",
+  "updatedAt": "2026-07-22T13:00:00.000Z"
+}

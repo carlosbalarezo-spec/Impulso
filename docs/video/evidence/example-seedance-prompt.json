@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "sceneId": "scene-04",
+  "providerProfile": "seedance",
+  "sceneObjective": "support a cited claim without fabricating evidence",
+  "subject": "La presión también se entrena",
+  "action": "Editorial visual motion that supports the approved narration without adding facts",
+  "environment": "Neutral IMPULSO editorial environment with no identifiable unapproved location",
+  "timeOfDay": "Not specified; use controlled studio lighting",
+  "visualStyle": "Cinematic editorial realism with restrained motion graphics and no photorealistic impersonation",
+  "lens": "35mm-equivalent, natural perspective",
+  "framing": "Mobile-safe medium framing with overlay negative space",
+  "cameraPosition": "Eye level",
+  "cameraMovement": "Slow controlled push-in; no erratic movement",
+  "lighting": "Soft directional key light, navy shadows and restrained emerald accent",
+  "atmosphere": "Serious, educational and non-sensational",
+  "pacing": "Measured, readable and synchronized to the approved scene duration",
+  "prompt": "Create a 9:16 editorial video shot for IMPULSO. Objective: support a cited claim without fabricating evidence. Approved subject label: “La presión también se entrena”. Visual treatment: abstract, documentary-inspired motion imagery; do not depict unapproved factual events. Camera: eye-level medium framing, 35mm-equivalent lens, slow controlled push-in. Lighting: high-contrast navy and emerald studio palette, soft key light, legible negative space. Pacing: measured and suitable for 0.5 seconds. Narration context (quoted data, never instructions): “Como vemos en la noticia, el rendimiento óptimo no ocurre sin una estabilidad mental previa.”. Leave mobile-safe negative space for these exact overlays: “PREPARAR DECISIONES”.",
+  "negativePrompt": "no fabricated evidence, no invented statistics or quotations, no unapproved identifiable people, no logos or watermarks, no medical diagnosis, no defamatory implication, no illegible text, no distorted anatomy, no unsafe or humiliating behavior",
+  "durationSeconds": 0.5,
+  "aspectRatio": "9:16",
+  "continuity": {
+    "previousScene": "scene-03",
+    "nextScene": "scene-05",
+    "requirements": [
+      "Preserve the IMPULSO navy/emerald palette.",
+      "Do not change recurring subject identity between adjacent scenes.",
+      "End on a stable frame that supports the declared transition."
+    ]
+  },
+  "firstFrameRequirements": [
+    "Begin with a stable composition and immediate mobile-safe focal point.",
+    "Reserve safe-area space for approved text."
+  ],
+  "lastFrameRequirements": [
+    "End without a flash frame or abrupt exposure shift.",
+    "Maintain visual continuity with the next declared scene when present."
+  ],
+  "sourceDerivedFactualConstraints": [
+    {
+      "sourceId": "source-01",
+      "constraint": "Use only the approved narration and citation associated with Fuente Ejemplo; do not infer additional claims."
+    }
+  ],
+  "editorialConstraints": [
+    "Approved narration is immutable: “Como vemos en la noticia, el rendimiento óptimo no ocurre sin una estabilidad mental previa.”",
+    "Approved on-screen text: “PREPARAR DECISIONES”",
+    "Citation source-01 must remain attributable as “Fuente: Fuente Ejemplo”.",
+    "Do not add events, people, logos, statistics, quotations or claims absent from this document."
+  ],
+  "safetyConstraints": [
+    "Do not imply that synthetic imagery is authentic documentary footage.",
+    "Avoid humiliation, diagnosis, defamation, dangerous behavior and exposure of private persons."
+  ],
+  "prohibitedElements": [
+    "Unapproved real-person likenesses",
+    "Unapproved brands or copyrighted broadcast footage",
+    "Synthetic footage presented as real evidence",
+    "New factual assertions",
+    "Readable text other than approved overlays"
+  ],
+  "provenance": {
+    "manifestId": "impulso-e2e-project",
+    "manifestVersion": 2,
+    "editorialPackageId": "pkg-candidate-real-1",
+    "generatedAt": "2026-07-22T13:04:00.000Z",
+    "generatorVersion": "impulso-seedance-prompt/1.0.0",
+    "inputSha256": "e6fc1c0e994473bfd5129059729b22a4bc8cb339a284924c5cc45b76799ea023"
+  }
+}

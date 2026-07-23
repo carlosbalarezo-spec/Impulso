@@ -57,7 +57,7 @@ El MVP de IMPULSO utiliza almacenamiento en un archivo plano JSON (`data/db.json
 ## 3. Guía de Ejecución Local y Testing
 
 ### Prerrequisitos
-- Node.js (v18 o superior)
+- Node.js (v20.9 o superior)
 - npm (v9 o superior)
 
 ### Instalación y Ejecución
@@ -83,3 +83,21 @@ El MVP de IMPULSO utiliza almacenamiento en un archivo plano JSON (`data/db.json
 
 ## 4. Gobernanza de Instrucciones
 Todas las instrucciones de desarrollo son registradas en el archivo [docs/antigravity_instruction_log.md](file:///d:/Impulso/docs/antigravity_instruction_log.md). La iteración actual corresponde a `IMP-AG-0005` (Paquete editorial real: ficha, guion, overlay y aprobación responsable).
+
+---
+
+## 5. Producción de video gobernada
+
+IMPULSO incorpora un pipeline versionado para transformar paquetes editoriales
+aprobados en video vertical, con almacenamiento por proyecto, FFmpeg/FFprobe,
+prompts Seedance, composición Remotion opcional, importación manual, QA granular
+y aprobación humana obligatoria antes del export.
+
+- Operación, configuración y troubleshooting: [`docs/video/operations.md`](docs/video/operations.md).
+- Dependencias y licencias: [`docs/video/dependencies-and-licenses.md`](docs/video/dependencies-and-licenses.md).
+- Auditoría inicial: [`docs/video/phase-0-audit.md`](docs/video/phase-0-audit.md).
+- Evidencia E2E reproducible: [`docs/video/evidence`](docs/video/evidence).
+
+Ejecutar toda la regresión con `npm.cmd run test:all`. En PowerShell, regenerar
+la evidencia con
+`$env:VIDEO_E2E_WRITE_EVIDENCE='1'; npm.cmd run test:video-e2e`.

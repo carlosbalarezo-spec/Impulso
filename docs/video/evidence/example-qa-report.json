@@ -1,0 +1,152 @@
+{
+  "id": "qa-52",
+  "projectId": "impulso-e2e-project",
+  "renderJobId": "render-record-40",
+  "manifestVersion": 2,
+  "status": "needs_human_review",
+  "checks": [
+    {
+      "name": "expected_duration",
+      "status": "passed",
+      "message": "Rendered duration must match the approved manifest.",
+      "measuredValue": 3,
+      "expectedValue": 3
+    },
+    {
+      "name": "resolution",
+      "status": "passed",
+      "message": "Rendered dimensions must match the approved format.",
+      "measuredValue": "360x640",
+      "expectedValue": "360x640"
+    },
+    {
+      "name": "aspect_ratio",
+      "status": "passed",
+      "message": "Rendered aspect ratio must match the manifest.",
+      "measuredValue": 0.563,
+      "expectedValue": 0.563
+    },
+    {
+      "name": "frame_rate",
+      "status": "passed",
+      "message": "Frame rate must match the manifest.",
+      "measuredValue": 30,
+      "expectedValue": 30
+    },
+    {
+      "name": "audio_presence",
+      "status": "passed",
+      "message": "A final video requires an audio stream.",
+      "measuredValue": true,
+      "expectedValue": true
+    },
+    {
+      "name": "audio_loudness",
+      "status": "passed",
+      "message": "Integrated loudness should remain within the IMPULSO delivery window.",
+      "measuredValue": -15.8,
+      "expectedValue": "-16 LUFS ±3"
+    },
+    {
+      "name": "clipping",
+      "status": "passed",
+      "message": "Maximum audio level must retain headroom and avoid clipping.",
+      "measuredValue": -12.1,
+      "expectedValue": "<= -0.5 dB"
+    },
+    {
+      "name": "black_frames",
+      "status": "passed",
+      "message": "Extended black frames are not allowed.",
+      "measuredValue": 0,
+      "expectedValue": "<= 0.5s"
+    },
+    {
+      "name": "frozen_frames",
+      "status": "passed",
+      "message": "Extended frozen sequences require editorial review.",
+      "measuredValue": 0,
+      "expectedValue": "<= 0.75s"
+    },
+    {
+      "name": "missing_assets",
+      "status": "passed",
+      "message": "No failed, cancelled, running or manual asset task may remain.",
+      "measuredValue": 0,
+      "expectedValue": 0
+    },
+    {
+      "name": "subtitle_coverage",
+      "status": "passed",
+      "message": "Every scene narration must have a version-matched subtitle cue.",
+      "measuredValue": 6,
+      "expectedValue": 6
+    },
+    {
+      "name": "citation_visibility",
+      "status": "passed",
+      "message": "Every source association requires a readable on-screen citation.",
+      "measuredValue": 6,
+      "expectedValue": 6
+    },
+    {
+      "name": "narration_script_correspondence",
+      "status": "passed",
+      "message": "Rendered narration evidence must match the approved script hash.",
+      "measuredValue": "a94f968e39021af2c4bc3af467bdda51c95d2541624223df2895985a2733519b",
+      "expectedValue": "a94f968e39021af2c4bc3af467bdda51c95d2541624223df2895985a2733519b"
+    },
+    {
+      "name": "scene_manifest_correspondence",
+      "status": "passed",
+      "message": "Rendered scene evidence must match the approved scene manifest.",
+      "measuredValue": "da2240902773d17dc4ed79244d47254a4210981cc13497cde04f3042b38639b8",
+      "expectedValue": "da2240902773d17dc4ed79244d47254a4210981cc13497cde04f3042b38639b8"
+    },
+    {
+      "name": "prohibited_language",
+      "status": "passed",
+      "message": "Rendered text passes the existing IMPULSO language policy.",
+      "measuredValue": 0,
+      "expectedValue": 0
+    },
+    {
+      "name": "unresolved_safety_flags",
+      "status": "passed",
+      "message": "All scene safety flags must be resolved before approval.",
+      "measuredValue": 0,
+      "expectedValue": 0
+    },
+    {
+      "name": "minors_review",
+      "status": "passed",
+      "message": "Content involving minors requires a dedicated resolved review.",
+      "measuredValue": 0,
+      "expectedValue": 0
+    },
+    {
+      "name": "synthetic_media_disclosure",
+      "status": "passed",
+      "message": "Synthetic media must be tagged in metadata and visibly disclosed when policy requires it.",
+      "measuredValue": false,
+      "expectedValue": false
+    },
+    {
+      "name": "asset_rights",
+      "status": "passed",
+      "message": "Every media asset must include license or usage-rights metadata.",
+      "measuredValue": 0,
+      "expectedValue": 0
+    },
+    {
+      "name": "final_export_integrity",
+      "status": "passed",
+      "message": "Render job, stored artifact, current manifest and file checksum must agree.",
+      "measuredValue": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485",
+      "expectedValue": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485"
+    }
+  ],
+  "generatedAt": "2026-07-22T13:02:00.000Z",
+  "completedAt": "2026-07-22T13:02:00.000Z",
+  "renderChecksumSha256": "b8d69e4d7955a04583e28d569e7547175d8ae421caf3319862a97de2717d2485"
+}
