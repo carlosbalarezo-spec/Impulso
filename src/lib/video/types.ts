@@ -1,4 +1,4 @@
-export const VIDEO_STORE_SCHEMA_VERSION = 1 as const;
+export const VIDEO_STORE_SCHEMA_VERSION = 2 as const;
 
 export type VideoPlatform =
   | 'tiktok'
@@ -104,6 +104,66 @@ export interface MediaMetadata {
   hasVideo?: boolean;
   hasAudio?: boolean;
   loudnessLufs?: number;
+}
+
+export type MediaOperationType =
+  | 'trim'
+  | 'scale'
+  | 'pad'
+  | 'crop'
+  | 'frame_rate_normalization'
+  | 'audio_normalization'
+  | 'audio_mix'
+  | 'concatenate'
+  | 'subtitle_burn'
+  | 'thumbnail'
+  | 'waveform'
+  | 'mux'
+  | 'render';
+
+export interface MediaOperationRecord {
+  id: string;
+  projectId: string;
+  manifestVersion: number;
+  sceneId?: string;
+  operation: MediaOperationType;
+  tool: string;
+  inputArtifactIds: string[];
+  inputChecksums: string[];
+  outputArtifactId?: string;
+  outputChecksumSha256: string;
+  parameters: Record<string, string | number | boolean>;
+  status: 'completed' | 'failed' | 'cancelled';
+  startedAt: string;
+  completedAt: string;
+  durationMs: number;
+  error?: StructuredPipelineError;
+}
+
+export interface EditDecisionRecord {
+  id: string;
+  projectId: string;
+  manifestVersion: number;
+  sceneId: string;
+  sourceArtifactId: string;
+  decisionType: 'automatic' | 'manual';
+  inPointSeconds: number;
+  outPointSeconds: number;
+  targetDurationSeconds: number;
+  reframeMode: 'crop' | 'fit';
+  rationale: string;
+  signals: Record<string, string | number | boolean>;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AudioRightsMetadata {
+  source: string;
+  licenseType: string;
+  attributionRequired: boolean;
+  attributionText?: string;
+  commercialUseAllowed: boolean;
+  evidenceReference?: string;
 }
 
 export interface AssetReference {
@@ -355,6 +415,8 @@ export interface VideoProjectRecord {
   renderJobs: RenderJob[];
   qaReports: VideoQAReport[];
   costs: ProductionCostRecord[];
+  operations: MediaOperationRecord[];
+  editDecisions: EditDecisionRecord[];
   transitions: StateTransition[];
   budget?: {
     currency: string;

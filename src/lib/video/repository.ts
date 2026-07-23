@@ -7,6 +7,8 @@ import {
 } from './stateMachine';
 import {
   VIDEO_STORE_SCHEMA_VERSION,
+  type EditDecisionRecord,
+  type MediaOperationRecord,
   type PipelineState,
   type ProductionCostRecord,
   type RenderJob,
@@ -96,6 +98,8 @@ function normalizeLegacyProject(value: unknown, now: string): VideoProjectRecord
     renderJobs: Array.isArray(candidate.renderJobs) ? clone(candidate.renderJobs) : [],
     qaReports: Array.isArray(candidate.qaReports) ? clone(candidate.qaReports) : [],
     costs: Array.isArray(candidate.costs) ? clone(candidate.costs) : [],
+    operations: Array.isArray(candidate.operations) ? clone(candidate.operations) : [],
+    editDecisions: Array.isArray(candidate.editDecisions) ? clone(candidate.editDecisions) : [],
     transitions: Array.isArray(candidate.transitions) ? clone(candidate.transitions) : [],
     budget: candidate.budget ? clone(candidate.budget) : undefined,
     lastError: candidate.lastError ? clone(candidate.lastError) : undefined,
@@ -218,6 +222,8 @@ export class VideoProjectRepository {
       renderJobs: [],
       qaReports: [],
       costs: [],
+      operations: [],
+      editDecisions: [],
       transitions: [initialTransition],
       budget: options.budget ? clone(options.budget) : undefined,
       createdAt: timestamp,
@@ -313,6 +319,75 @@ export class VideoProjectRepository {
         throw new Error(`Cost record already exists: ${cost.id}`);
       }
       return { ...project, costs: [...project.costs, clone(cost)] };
+    });
+  }
+
+  addOperation(
+    projectId: string,
+    operation: MediaOperationRecord,
+    expectedRevision: number,
+  ): VideoProjectRecord {
+    return this.update(projectId, expectedRevision, (project) => {
+      if (operation.projectId !== projectId) throw new Error('Media operation project ID mismatch');
+      if (project.operations.some((item) => item.id === operation.id)) {
+        throw new Error(`Media operation already exists: ${operation.id}`);
+      }
+      return { ...project, operations: [...project.operations, clone(operation)] };
+    });
+  }
+
+  addEditDecision(
+    projectId: string,
+    decision: EditDecisionRecord,
+    expectedRevision: number,
+  ): VideoProjectRecord {
+    return this.update(projectId, expectedRevision, (project) => {
+      if (decision.projectId !== projectId) throw new Error('Edit decision project ID mismatch');
+      if (project.editDecisions.some((item) => item.id === decision.id)) {
+        throw new Error(`Edit decision already exists: ${decision.id}`);
+      }
+      return { ...project, editDecisions: [...project.editDecisions, clone(decision)] };
+    });
+  }
+
+  recordFootageProcessing(
+    projectId: string,
+    result: {
+      artifact: VideoArtifact;
+      decision: EditDecisionRecord;
+      operations: MediaOperationRecord[];
+    },
+    expectedRevision: number,
+  ): VideoProjectRecord {
+    return this.update(projectId, expectedRevision, (project) => {
+      if (result.artifact.projectId !== projectId || result.decision.projectId !== projectId) {
+        throw new Error('Footage processing result project ID mismatch');
+      }
+      if (
+        result.operations.length === 0 ||
+        result.operations.some((operation) => operation.projectId !== projectId)
+      ) {
+        throw new Error('Footage processing must include project-scoped operation records');
+      }
+      const ids = new Set([
+        ...project.artifacts.map((item) => item.id),
+        ...project.operations.map((item) => item.id),
+        ...project.editDecisions.map((item) => item.id),
+      ]);
+      for (const id of [
+        result.artifact.id,
+        result.decision.id,
+        ...result.operations.map((operation) => operation.id),
+      ]) {
+        if (ids.has(id)) throw new Error(`Footage processing record already exists: ${id}`);
+        ids.add(id);
+      }
+      return {
+        ...project,
+        artifacts: [...project.artifacts, clone(result.artifact)],
+        operations: [...project.operations, ...clone(result.operations)],
+        editDecisions: [...project.editDecisions, clone(result.decision)],
+      };
     });
   }
 

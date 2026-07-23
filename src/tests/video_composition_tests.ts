@@ -43,6 +43,8 @@ function createProject(): VideoProjectRecord {
     renderJobs: [],
     qaReports: [],
     costs: [],
+    operations: [],
+    editDecisions: [],
     transitions: [],
     createdAt: manifest.createdAt,
     updatedAt: manifest.updatedAt,

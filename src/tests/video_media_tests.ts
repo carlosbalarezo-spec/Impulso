@@ -32,6 +32,13 @@ const concatenatedPath = path.join(directory, 'concatenated.mp4');
 const subtitledPath = path.join(directory, 'subtitled.mp4');
 const subtitlePath = path.join(directory, 'captions.srt');
 const thumbnailPath = path.join(directory, 'thumbnail.jpg');
+const narrationPath = path.join(directory, 'narration.wav');
+const musicPath = path.join(directory, 'music.wav');
+const trimmedPath = path.join(directory, 'trimmed.mp4');
+const croppedPath = path.join(directory, 'cropped.mp4');
+const normalizedAudioPath = path.join(directory, 'audio-normalized.mp4');
+const mixedPath = path.join(directory, 'audio-mixed.mp4');
+const waveformPath = path.join(directory, 'waveform.png');
 const storageRoot = path.join(directory, 'storage');
 const ffmpeg = new FFmpegService({ maxUploadBytes: 20 * 1024 * 1024, timeoutMs: 60_000 });
 
@@ -68,6 +75,24 @@ try {
     timeoutMs: 30_000,
   });
   fs.copyFileSync(inputPath, disguisedPath);
+  await Promise.all([
+    runProcess({
+      command: 'ffmpeg',
+      args: [
+        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+        'sine=frequency=550:duration=1:sample_rate=48000', '-c:a', 'pcm_s16le', narrationPath,
+      ],
+      timeoutMs: 30_000,
+    }),
+    runProcess({
+      command: 'ffmpeg',
+      args: [
+        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+        'sine=frequency=220:duration=1:sample_rate=48000', '-c:a', 'pcm_s16le', musicPath,
+      ],
+      timeoutMs: 30_000,
+    }),
+  ]);
   fs.writeFileSync(invalidPath, 'not media', 'utf8');
   fs.writeFileSync(
     subtitlePath,
@@ -148,6 +173,38 @@ try {
     assert.equal(concatenated.metadata.hasVideo, true);
     assert.equal(concatenated.metadata.hasAudio, true);
     assert.ok((concatenated.metadata.durationSeconds ?? 0) >= 1.8);
+  });
+
+  await test('FFmpeg trims and center-crops real footage to a vertical scene', async () => {
+    const trimmed = await ffmpeg.trimVideo(inputPath, trimmedPath, 0.1, 0.7);
+    assert.ok((trimmed.metadata.durationSeconds ?? 0) >= 0.65);
+    const cropped = await ffmpeg.reframeVideo(
+      trimmedPath,
+      croppedPath,
+      { width: 360, height: 640, fps: 30 },
+      'crop',
+    );
+    assert.equal(cropped.metadata.width, 360);
+    assert.equal(cropped.metadata.height, 640);
+    assert.equal(cropped.metadata.fps, 30);
+  });
+
+  await test('Audio normalization, ducked mix and waveform extraction are operational', async () => {
+    const normalizedAudio = await ffmpeg.normalizeAudio(inputPath, normalizedAudioPath);
+    assert.equal(normalizedAudio.metadata.hasAudio, true);
+    const mixed = await ffmpeg.mixAudio(
+      normalizedPath,
+      narrationPath,
+      musicPath,
+      mixedPath,
+      { fadeInSeconds: 0.1, fadeOutSeconds: 0.1 },
+    );
+    assert.equal(mixed.metadata.hasVideo, true);
+    assert.equal(mixed.metadata.hasAudio, true);
+    const waveform = await ffmpeg.extractWaveform(narrationPath, waveformPath, 640, 120);
+    assert.equal(waveform.metadata.mimeType, 'image/png');
+    assert.equal(waveform.metadata.width, 640);
+    assert.equal(waveform.metadata.height, 120);
   });
 
   await test('FFmpeg burns validated subtitles and extracts a thumbnail', async () => {

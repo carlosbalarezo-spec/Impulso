@@ -145,7 +145,30 @@ function prepareOutputPath(outputPath: string): void {
   if (!path.isAbsolute(outputPath)) {
     throw new MediaValidationError('INVALID_OUTPUT_PATH', 'Media output path must be absolute');
   }
+  if (fs.existsSync(outputPath)) {
+    const outputStats = fs.lstatSync(outputPath);
+    if (outputStats.isSymbolicLink() || !outputStats.isFile()) {
+      throw new MediaValidationError(
+        'INVALID_OUTPUT_PATH',
+        'Existing media output must be a regular file',
+      );
+    }
+  }
   fs.mkdirSync(path.dirname(outputPath), { recursive: true, mode: 0o700 });
+}
+
+function assertFiniteRange(
+  value: number,
+  minimum: number,
+  maximum: number,
+  label: string,
+): void {
+  if (!Number.isFinite(value) || value < minimum || value > maximum) {
+    throw new MediaValidationError(
+      'INVALID_FILE',
+      `${label} must be between ${minimum} and ${maximum}`,
+    );
+  }
 }
 
 function escapeSubtitleFilterPath(filePath: string): string {
@@ -392,6 +415,313 @@ export class FFmpegService {
       { width: 540, height: 960, fps: 24 },
       signal,
     );
+  }
+
+  async trimVideo(
+    inputPath: string,
+    outputPath: string,
+    inPointSeconds: number,
+    durationSeconds: number,
+    signal?: AbortSignal,
+  ): Promise<FootageInspection> {
+    const input = await this.validateMedia(inputPath, 'video');
+    assertFiniteRange(inPointSeconds, 0, 24 * 60 * 60, 'Trim in-point');
+    assertFiniteRange(durationSeconds, 0.04, 6 * 60 * 60, 'Trim duration');
+    const sourceDuration = input.metadata.durationSeconds ?? 0;
+    if (inPointSeconds + durationSeconds > sourceDuration + 0.05) {
+      throw new MediaValidationError('INVALID_FILE', 'Trim range exceeds source duration');
+    }
+    prepareOutputPath(outputPath);
+    const args = [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-ss',
+      String(inPointSeconds),
+      '-i',
+      inputPath,
+    ];
+    if (!input.metadata.hasAudio) {
+      args.push(
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=channel_layout=stereo:sample_rate=48000',
+      );
+    }
+    args.push(
+      '-t',
+      String(durationSeconds),
+      '-map',
+      '0:v:0',
+      '-map',
+      input.metadata.hasAudio ? '0:a:0' : '1:a:0',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'medium',
+      '-crf',
+      '20',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-ar',
+      '48000',
+      '-movflags',
+      '+faststart',
+      '-shortest',
+      outputPath,
+    );
+    await runProcess({
+      command: this.ffmpegPath,
+      args,
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024,
+      signal,
+    });
+    return await this.validateMedia(outputPath, 'video');
+  }
+
+  async reframeVideo(
+    inputPath: string,
+    outputPath: string,
+    format: Pick<VideoFormat, 'width' | 'height' | 'fps'>,
+    mode: 'crop' | 'fit' = 'crop',
+    signal?: AbortSignal,
+  ): Promise<FootageInspection> {
+    await this.validateMedia(inputPath, 'video');
+    for (const [label, value] of Object.entries(format)) {
+      assertFiniteRange(value, 1, label === 'fps' ? 120 : 8192, `Output ${label}`);
+    }
+    prepareOutputPath(outputPath);
+    const framingFilter = mode === 'crop'
+      ? [
+          `scale=${format.width}:${format.height}:force_original_aspect_ratio=increase`,
+          `crop=${format.width}:${format.height}`,
+        ]
+      : [
+          `scale=${format.width}:${format.height}:force_original_aspect_ratio=decrease`,
+          `pad=${format.width}:${format.height}:(ow-iw)/2:(oh-ih)/2:color=black`,
+        ];
+    const videoFilter = [...framingFilter, 'setsar=1', `fps=${format.fps}`].join(',');
+    await runProcess({
+      command: this.ffmpegPath,
+      args: [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-i',
+        inputPath,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0?',
+        '-vf',
+        videoFilter,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'medium',
+        '-crf',
+        '20',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-ar',
+        '48000',
+        '-movflags',
+        '+faststart',
+        outputPath,
+      ],
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024,
+      signal,
+    });
+    return await this.validateMedia(outputPath, 'video');
+  }
+
+  async normalizeAudio(
+    inputPath: string,
+    outputPath: string,
+    targetLufs = -16,
+    signal?: AbortSignal,
+  ): Promise<FootageInspection> {
+    assertFiniteRange(targetLufs, -30, -5, 'Target loudness');
+    const inspected = await this.inspect(inputPath);
+    if (!inspected.metadata.hasAudio) {
+      throw new MediaValidationError('EXPECTED_STREAM_MISSING', 'Audio normalization requires audio');
+    }
+    await this.validateMedia(inputPath, inspected.metadata.hasVideo ? 'video' : 'audio');
+    prepareOutputPath(outputPath);
+    const args = [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      inputPath,
+    ];
+    if (inspected.metadata.hasVideo) args.push('-map', '0:v:0', '-c:v', 'copy');
+    args.push(
+      '-map',
+      '0:a:0',
+      '-af',
+      `loudnorm=I=${targetLufs}:TP=-1.5:LRA=11`,
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-ar',
+      '48000',
+      outputPath,
+    );
+    await runProcess({
+      command: this.ffmpegPath,
+      args,
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024,
+      signal,
+    });
+    return await this.validateMedia(outputPath, inspected.metadata.hasVideo ? 'video' : 'audio');
+  }
+
+  async mixAudio(
+    videoPath: string,
+    narrationPath: string,
+    musicPath: string | undefined,
+    outputPath: string,
+    options: {
+      targetLufs?: number;
+      narrationGain?: number;
+      musicGain?: number;
+      fadeInSeconds?: number;
+      fadeOutSeconds?: number;
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<FootageInspection> {
+    const video = await this.validateMedia(videoPath, 'video');
+    const narration = await this.validateMedia(narrationPath, 'audio');
+    if (musicPath) await this.validateMedia(musicPath, 'audio');
+    const targetLufs = options.targetLufs ?? -16;
+    const narrationGain = options.narrationGain ?? 1;
+    const musicGain = options.musicGain ?? 0.2;
+    const fadeIn = options.fadeInSeconds ?? 0;
+    const fadeOut = options.fadeOutSeconds ?? 0;
+    assertFiniteRange(targetLufs, -30, -5, 'Target loudness');
+    assertFiniteRange(narrationGain, 0, 4, 'Narration gain');
+    assertFiniteRange(musicGain, 0, 2, 'Music gain');
+    assertFiniteRange(fadeIn, 0, 30, 'Fade-in duration');
+    assertFiniteRange(fadeOut, 0, 30, 'Fade-out duration');
+    const duration = Math.min(
+      video.metadata.durationSeconds ?? 0,
+      narration.metadata.durationSeconds ?? Number.POSITIVE_INFINITY,
+    );
+    if (duration <= 0) {
+      throw new MediaValidationError('INVALID_FILE', 'Audio mix has no usable duration');
+    }
+    if (fadeIn + fadeOut > duration) {
+      throw new MediaValidationError('INVALID_FILE', 'Audio fades exceed the mix duration');
+    }
+    const narrationFilters = [
+      `volume=${narrationGain}`,
+      ...(fadeIn > 0 ? [`afade=t=in:st=0:d=${fadeIn}`] : []),
+      ...(fadeOut > 0 ? [`afade=t=out:st=${Math.max(0, duration - fadeOut)}:d=${fadeOut}`] : []),
+    ].join(',');
+    const filter = musicPath
+      ? [
+          `[1:a]${narrationFilters},asplit=2[narrmix][narrside]`,
+          `[2:a]volume=${musicGain}[music]`,
+          '[music][narrside]sidechaincompress=threshold=0.015:ratio=8:attack=20:release=400[ducked]',
+          `[narrmix][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=${targetLufs}:TP=-1.5:LRA=11[audio]`,
+        ].join(';')
+      : `[1:a]${narrationFilters},loudnorm=I=${targetLufs}:TP=-1.5:LRA=11[audio]`;
+    prepareOutputPath(outputPath);
+    const args = [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      videoPath,
+      '-i',
+      narrationPath,
+    ];
+    if (musicPath) args.push('-stream_loop', '-1', '-i', musicPath);
+    args.push(
+      '-filter_complex',
+      filter,
+      '-map',
+      '0:v:0',
+      '-map',
+      '[audio]',
+      '-c:v',
+      'copy',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-ar',
+      '48000',
+      '-t',
+      String(duration),
+      '-movflags',
+      '+faststart',
+      outputPath,
+    );
+    await runProcess({
+      command: this.ffmpegPath,
+      args,
+      timeoutMs: this.timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024,
+      signal,
+    });
+    return await this.validateMedia(outputPath, 'video');
+  }
+
+  async extractWaveform(
+    inputPath: string,
+    outputPath: string,
+    width = 1200,
+    height = 240,
+    signal?: AbortSignal,
+  ): Promise<FootageInspection> {
+    const inspected = await this.inspect(inputPath);
+    if (!inspected.metadata.hasAudio) {
+      throw new MediaValidationError('EXPECTED_STREAM_MISSING', 'Waveform extraction requires audio');
+    }
+    await this.validateMedia(inputPath, inspected.metadata.hasVideo ? 'video' : 'audio');
+    assertFiniteRange(width, 64, 4096, 'Waveform width');
+    assertFiniteRange(height, 32, 2048, 'Waveform height');
+    prepareOutputPath(outputPath);
+    await runProcess({
+      command: this.ffmpegPath,
+      args: [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-i',
+        inputPath,
+        '-filter_complex',
+        `showwavespic=s=${Math.round(width)}x${Math.round(height)}:colors=#34d399`,
+        '-frames:v',
+        '1',
+        outputPath,
+      ],
+      timeoutMs: Math.min(this.timeoutMs, 30_000),
+      maxOutputBytes: 4 * 1024 * 1024,
+      signal,
+    });
+    return await this.validateMedia(outputPath, 'image', 20 * 1024 * 1024);
   }
 
   async concatenate(

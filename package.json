@@ -14,7 +14,8 @@
     "test:video-media": "node --import tsx src/tests/video_media_tests.ts",
     "test:video-provider": "node --import tsx src/tests/video_provider_tests.ts",
     "test:video-composition": "node --import tsx src/tests/video_composition_tests.ts",
-    "test:video": "npm run test:video-domain && npm run test:video-media && npm run test:video-provider && npm run test:video-composition",
+    "test:video-footage": "node --import tsx src/tests/video_footage_tests.ts",
+    "test:video": "npm run test:video-domain && npm run test:video-media && npm run test:video-provider && npm run test:video-composition && npm run test:video-footage",
     "test:all": "npm run test && npm run test:video"
   },
   "dependencies": {
