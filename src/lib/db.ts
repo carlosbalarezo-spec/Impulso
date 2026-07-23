@@ -974,6 +974,14 @@ export function initDB(): DBData {
           }
           migrated = true;
         }
+        if (!Array.isArray(c.tags)) {
+          c.tags = [];
+          migrated = true;
+        }
+        if (!Array.isArray(c.entities)) {
+          c.entities = [];
+          migrated = true;
+        }
       }
     }
     if (migrated) {

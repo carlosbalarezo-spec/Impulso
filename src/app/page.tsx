@@ -390,7 +390,7 @@ export default function Dashboard() {
   const filteredCandidates = candidates.filter(c => {
     const matchesSearch = c.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
                           c.summary.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          c.tags.some(t => t.toLowerCase().includes(searchTerm.toLowerCase()));
+                          (c.tags || []).some(t => t.toLowerCase().includes(searchTerm.toLowerCase()));
     
     const matchesLang = langFilter === 'ALL' || c.language === langFilter;
     
@@ -822,7 +822,7 @@ export default function Dashboard() {
                           <h3 style={{ color: '#fff', fontSize: '1.1rem', margin: '4px 0' }}>{c.title}</h3>
                           <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{c.summary}</p>
                           <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                            {c.tags.map(t => (
+                            {(c.tags || []).map(t => (
                               <span key={t} className="badge badge-tag">{t}</span>
                             ))}
                           </div>
