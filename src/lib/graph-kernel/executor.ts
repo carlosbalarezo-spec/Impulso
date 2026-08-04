@@ -46,6 +46,7 @@ interface MutableRun {
   reviewDecisions: Map<string, ReviewDecision>;
   sideEffectKeys: Set<string>;
   budget: BudgetUsage;
+  activeControllers: Set<AbortController>;
   output?: JsonValue;
   nextNodeId?: string;
   nextInput?: JsonValue;
@@ -80,12 +81,15 @@ export class GraphExecutor {
 
   async start(input: JsonValue, options: GraphRuntimeOptions = {}): Promise<GraphRunSnapshot> {
     assertKernelValue(this.graph.definition.inputSchema, input, 'input');
+    const graphRunId = options.graphRunId ?? (options.id ?? defaultId)('run');
+    const existingRun = this.activeRuns.get(graphRunId);
+    if (existingRun) return this.snapshot(existingRun);
+
     const initialState = createGraphState(
       this.graph.definition.version,
       options.initialState ?? inputToState(input),
       this.graph.definition.stateSchema,
     );
-    const graphRunId = options.graphRunId ?? (options.id ?? defaultId)('run');
     const run: MutableRun = {
       graphRunId,
       graphId: this.graph.definition.id,
@@ -103,6 +107,7 @@ export class GraphExecutor {
         warningKeys: [],
         exceeded: false,
       },
+      activeControllers: new Set(),
       now: options.now ?? defaultNow,
       id: options.id ?? defaultId,
       maxSteps: options.maxSteps ?? 500,
@@ -205,6 +210,7 @@ export class GraphExecutor {
     const run = this.activeRuns.get(graphRunId) ?? this.restoreRun(graphRunId, options);
     if (['completed', 'failed', 'cancelled'].includes(run.status)) return this.snapshot(run);
     run.status = 'cancelled';
+    for (const controller of run.activeControllers) controller.abort();
     this.appendEvent(run, 'graph_run_cancelled', { reason });
     this.saveCheckpoint(run);
     return this.snapshot(run);
@@ -240,6 +246,10 @@ export class GraphExecutor {
       }
 
       if (edges.length > 1) {
+        if (node.kind !== 'branch') {
+          this.failGraph(run, node.id, 'multiple_matching_edges', `Node ${node.id} selected multiple outgoing edges`);
+          return;
+        }
         const continuation = await this.executeParallelBranches(run, edges, output);
         if (run.status !== 'running') return;
         if (!continuation) return;
@@ -282,6 +292,13 @@ export class GraphExecutor {
     const missing = joinNode.join.waitFor.filter((nodeId) => !arrivedFrom.includes(nodeId));
     if (joinNode.join.strategy === 'all' && missing.length > 0) {
       this.failGraph(run, joinNode.id, 'join_wait_not_satisfied', `Join ${joinNode.id} is missing ${missing.join(', ')}`);
+      return undefined;
+    }
+    if (
+      joinNode.join.onBranchFailure === 'fail_graph' &&
+      arrivals.some((arrival) => isJsonObject(arrival.input) && arrival.input.branchFailed === true)
+    ) {
+      this.failGraph(run, joinNode.id, 'join_branch_failed', `Join ${joinNode.id} received a failed branch`);
       return undefined;
     }
 
@@ -363,6 +380,7 @@ export class GraphExecutor {
     const maxAttempts = retryPolicy ? retryPolicy.maxAttempts + 1 : 1;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const controller = new AbortController();
+      run.activeControllers.add(controller);
       try {
         this.appendEvent(run, 'node_started', { input }, node.id, attempt);
         const result = await this.runNodeHandler(run, node, input, attempt, controller);
@@ -397,6 +415,23 @@ export class GraphExecutor {
           }, node.id, attempt);
           continue;
         }
+        if (node.failureBehavior === 'continue') {
+          const output = payloadOf({
+            branchFailed: true,
+            code: kernelError.code,
+            message: kernelError.message,
+          });
+          run.completedNodeIds.add(node.id);
+          run.outputByNodeId.set(node.id, output);
+          this.appendEvent(run, 'policy_decision', {
+            subjectId: node.id,
+            allowed: true,
+            code: 'NODE_FAILURE_CONTINUED',
+            reason: `Node ${node.id} failure was converted to branch output`,
+          }, node.id);
+          this.saveCheckpoint(run);
+          return output;
+        }
         if (node.failureBehavior === 'suspend') {
           run.status = 'suspended';
           run.nextNodeId = node.id;
@@ -414,6 +449,8 @@ export class GraphExecutor {
         }
         this.failGraph(run, node.id, kernelError.code, kernelError.message);
         return input;
+      } finally {
+        run.activeControllers.delete(controller);
       }
     }
 
@@ -472,7 +509,7 @@ export class GraphExecutor {
       nodeId: node.id,
       gateId: node.reviewGateId ?? node.id,
       status: 'pending',
-      availableActions: ['approve', 'reject', 'request_revision'],
+      availableActions: ['approve', 'reject', 'request_revision', 'cancel'],
       requiredRole: node.requiredReviewRole,
       payload: inputToPayload(input),
       createdAt: run.now(),
@@ -500,6 +537,7 @@ export class GraphExecutor {
       run.state = applyStatePatch(run.state, patch, {
         allowedPaths: node.allowedStateMutations ?? [],
         schema: this.graph.definition.stateSchema,
+        schemaVersion: this.graph.definition.version,
       });
       this.appendEvent(run, 'state_patch_applied', {
         patch: statePatchToPayload(patch),
@@ -653,6 +691,26 @@ export class GraphExecutor {
   private restoreRun(graphRunId: string, options: GraphRuntimeOptions): MutableRun {
     const checkpoint = this.checkpointStore.latest(graphRunId);
     if (!checkpoint) throw new GraphKernelError('CHECKPOINT_NOT_FOUND', `No checkpoint exists for run ${graphRunId}`);
+    if (checkpoint.graphId !== this.graph.definition.id) {
+      throw new GraphKernelError(
+        'CHECKPOINT_GRAPH_MISMATCH',
+        `Checkpoint graph ${checkpoint.graphId} does not match ${this.graph.definition.id}`,
+      );
+    }
+    if (checkpoint.state.schemaVersion !== this.graph.definition.version) {
+      throw new GraphKernelError(
+        'CHECKPOINT_GRAPH_VERSION_MISMATCH',
+        `Checkpoint schema version ${checkpoint.state.schemaVersion} does not match ${this.graph.definition.version}`,
+      );
+    }
+    try {
+      assertKernelValue(this.graph.definition.stateSchema, checkpoint.state.data, 'checkpoint state');
+    } catch (error) {
+      if (error instanceof GraphKernelError) {
+        throw new GraphKernelError('CORRUPTED_CHECKPOINT', error.message, false, error.details);
+      }
+      throw error;
+    }
     const run: MutableRun = {
       graphRunId,
       graphId: checkpoint.graphId,
@@ -668,6 +726,7 @@ export class GraphExecutor {
       ),
       sideEffectKeys: new Set(checkpoint.sideEffectKeys),
       budget: cloneJson(checkpoint.budget),
+      activeControllers: new Set(),
       nextNodeId: checkpoint.nextNodeId,
       nextInput: checkpoint.nextInput,
       now: options.now ?? defaultNow,
@@ -688,9 +747,12 @@ export class GraphExecutor {
     nodeId?: string,
     attempt?: number,
   ): void {
+    const previousEvent = this.eventStore.list(run.graphRunId).at(-1);
     const event = createExecutionEvent({
       graphRunId: run.graphRunId,
       graphId: run.graphId,
+      correlationId: run.graphRunId,
+      causationId: previousEvent?.id,
       type,
       sequence: this.eventStore.lastSequence(run.graphRunId) + 1,
       occurredAt: run.now(),

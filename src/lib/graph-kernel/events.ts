@@ -36,6 +36,8 @@ export interface EventDraft {
   sequence: number;
   occurredAt: string;
   id?: string;
+  correlationId?: string;
+  causationId?: string;
   nodeId?: string;
   attempt?: number;
   payload?: JsonObject;
@@ -47,6 +49,7 @@ export function createExecutionEvent(draft: EventDraft): ExecutionEvent {
     id: draft.id ?? `${draft.graphRunId}:${String(draft.sequence).padStart(6, '0')}:${draft.type}`,
     graphRunId: draft.graphRunId,
     graphId: draft.graphId,
+    correlationId: draft.correlationId ?? draft.graphRunId,
     type: draft.type,
     sequence: draft.sequence,
     occurredAt: draft.occurredAt,
@@ -54,6 +57,7 @@ export function createExecutionEvent(draft: EventDraft): ExecutionEvent {
   };
 
   if (draft.nodeId !== undefined) event.nodeId = draft.nodeId;
+  if (draft.causationId !== undefined) event.causationId = draft.causationId;
   if (draft.attempt !== undefined) event.attempt = draft.attempt;
   validateExecutionEvent(event);
   return event;
@@ -63,6 +67,7 @@ export function validateExecutionEvent(event: ExecutionEvent): void {
   if (!event.id.trim()) throw new GraphKernelError('INVALID_EVENT', 'Event ID is required');
   if (!event.graphRunId.trim()) throw new GraphKernelError('INVALID_EVENT', 'Graph run ID is required');
   if (!event.graphId.trim()) throw new GraphKernelError('INVALID_EVENT', 'Graph ID is required');
+  if (!event.correlationId.trim()) throw new GraphKernelError('INVALID_EVENT', 'Event correlation ID is required');
   if (!EVENT_TYPES.has(event.type)) throw new GraphKernelError('INVALID_EVENT', `Unsupported event type: ${event.type}`);
   if (!Number.isInteger(event.sequence) || event.sequence < 1) {
     throw new GraphKernelError('INVALID_EVENT', 'Event sequence must be a positive integer');

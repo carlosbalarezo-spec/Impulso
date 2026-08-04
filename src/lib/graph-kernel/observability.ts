@@ -10,7 +10,9 @@ export interface GraphRunProjection {
   graphRunId: string;
   graphId: string;
   status: GraphRunStatus;
+  activeNodeIds: string[];
   completedNodeIds: string[];
+  pendingNodeIds: string[];
   failedNodeIds: string[];
   retryCountByNodeId: Record<string, number>;
   pendingReviews: ReviewTask[];
@@ -37,6 +39,8 @@ export function projectGraphRun(events: ExecutionEvent[]): GraphRunProjection {
   const first = sorted[0];
   const completedNodeIds = new Set<string>();
   const failedNodeIds = new Set<string>();
+  const activeNodeIds = new Set<string>();
+  const pendingNodeIds = new Set<string>();
   const retryCountByNodeId: Record<string, number> = {};
   const pendingReviews = new Map<string, ReviewTask>();
   const sideEffectKeys = new Set<string>();
@@ -57,8 +61,21 @@ export function projectGraphRun(events: ExecutionEvent[]): GraphRunProjection {
     if (event.type === 'graph_run_failed') status = 'failed';
     if (event.type === 'graph_run_cancelled') status = 'cancelled';
 
-    if (event.type === 'node_completed' && event.nodeId) completedNodeIds.add(event.nodeId);
-    if (event.type === 'node_failed' && event.nodeId) failedNodeIds.add(event.nodeId);
+    if (event.type === 'node_scheduled' && event.nodeId) pendingNodeIds.add(event.nodeId);
+    if (event.type === 'node_started' && event.nodeId) {
+      pendingNodeIds.delete(event.nodeId);
+      activeNodeIds.add(event.nodeId);
+    }
+    if (event.type === 'node_completed' && event.nodeId) {
+      activeNodeIds.delete(event.nodeId);
+      pendingNodeIds.delete(event.nodeId);
+      completedNodeIds.add(event.nodeId);
+    }
+    if (event.type === 'node_failed' && event.nodeId) {
+      activeNodeIds.delete(event.nodeId);
+      pendingNodeIds.delete(event.nodeId);
+      failedNodeIds.add(event.nodeId);
+    }
     if (event.type === 'node_retry_scheduled' && event.nodeId) {
       retryCountByNodeId[event.nodeId] = (retryCountByNodeId[event.nodeId] ?? 0) + 1;
     }
@@ -90,7 +107,9 @@ export function projectGraphRun(events: ExecutionEvent[]): GraphRunProjection {
     graphRunId: first?.graphRunId ?? '',
     graphId: first?.graphId ?? '',
     status,
+    activeNodeIds: [...activeNodeIds].sort(),
     completedNodeIds: [...completedNodeIds].sort(),
+    pendingNodeIds: [...pendingNodeIds].sort(),
     failedNodeIds: [...failedNodeIds].sort(),
     retryCountByNodeId,
     pendingReviews: [...pendingReviews.values()].map((task) => cloneJson(task)),

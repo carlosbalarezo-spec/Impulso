@@ -28,8 +28,15 @@ export function applyStatePatch(
   options: {
     allowedPaths: string[];
     schema: KernelValueSchema;
+    schemaVersion?: string;
   },
 ): GraphState {
+  if (options.schemaVersion !== undefined && state.schemaVersion !== options.schemaVersion) {
+    throw new GraphKernelError(
+      'STATE_SCHEMA_VERSION_MISMATCH',
+      `State schema version ${state.schemaVersion} does not match ${options.schemaVersion}`,
+    );
+  }
   if (patch.expectedRevision !== undefined && patch.expectedRevision !== state.revision) {
     throw new GraphKernelError(
       'STALE_STATE_PATCH',
@@ -54,8 +61,8 @@ export function replayStateFromEvents(
   events: ExecutionEvent[],
   schema: KernelValueSchema,
 ): GraphState {
-  return [...events]
-    .sort((left, right) => left.sequence - right.sequence)
+  validateReplayOrdering(events);
+  return events
     .reduce((state, event) => {
       if (event.type !== 'state_patch_applied') return state;
       const patch = event.payload.patch;
@@ -64,6 +71,19 @@ export function replayStateFromEvents(
       }
       return applyStatePatch(state, patch, { allowedPaths: ['*'], schema });
     }, cloneJson(initialState));
+}
+
+function validateReplayOrdering(events: ExecutionEvent[]): void {
+  for (let index = 1; index < events.length; index += 1) {
+    const previous = events[index - 1];
+    const current = events[index];
+    if (current.sequence !== previous.sequence + 1) {
+      throw new GraphKernelError(
+        'REPLAY_ORDER_INVALID',
+        `Replay events must be contiguous and ordered at sequence ${previous.sequence}`,
+      );
+    }
+  }
 }
 
 export function readJsonPointer(value: unknown, pointer: string): unknown {

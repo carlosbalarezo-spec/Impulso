@@ -1,6 +1,6 @@
 import type { JsonObject, JsonValue } from './types';
 import { GraphKernelError } from './types';
-import { cloneJson } from './validation';
+import { cloneJson, isJsonObject } from './validation';
 
 export interface FakeModelRequest {
   prompt: string;
@@ -80,6 +80,9 @@ export class DeterministicFakeToolAdapter {
     const response = this.responses.get(request.toolId);
     if (!response) {
       throw new GraphKernelError('FAKE_TOOL_MISSING', `No fake tool response for ${request.toolId}`);
+    }
+    if (!isJsonObject(response.output)) {
+      throw new GraphKernelError('FAKE_TOOL_MALFORMED', `Fake tool returned malformed data for ${request.toolId}`);
     }
 
     this.callsByTool.set(request.toolId, (this.callsByTool.get(request.toolId) ?? 0) + 1);

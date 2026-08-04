@@ -16,13 +16,13 @@ Included in `src/lib/graph-kernel`:
 - deterministic in-memory event and checkpoint stores;
 - graph execution state machine;
 - conditional routing;
-- logical parallel branch fan-out and deterministic joins;
+- deterministic logical branch fan-out and deterministic joins;
 - retry limits and deterministic backoff eventing;
 - timeout handling through `AbortSignal`;
 - cancellation;
 - failure propagation;
 - idempotent side-effect recording and duplicate prevention;
-- durable suspension and checkpoint-based resumption;
+- checkpoint-based suspension and resumption through shared in-memory stores;
 - human review tasks with approval, rejection, revision request, and cancellation;
 - token and cost budget enforcement;
 - policy decisions for capability/tool use;
@@ -64,7 +64,7 @@ Excluded from Phase 1:
 2. `GraphExecutor.start` validates input, creates typed graph state, appends run-start events, emits allowed capability policy decisions, and begins execution at the entry node.
 3. Each node is scheduled, started, executed, validated, patched, costed, checkpointed, and completed through append-only events.
 4. Conditional edges read from state, node output, or review decision payloads.
-5. Multiple selected outgoing edges are treated as logical parallel branches and are executed in deterministic edge order until they converge at one join.
+5. Multiple selected outgoing edges are allowed only from explicit `branch` nodes. They are treated as deterministic logical fan-out and are executed in edge order until they converge at one join.
 6. Joins enforce their `waitFor` policy before continuing.
 7. Failures propagate to the graph unless retry, suspension, or review policy says otherwise.
 8. Human-review nodes create pending review tasks and suspend the run. Approval resumes, rejection fails, revision keeps the task suspended, and cancellation cancels the run.
@@ -95,6 +95,18 @@ The Phase 1 kernel is accepted when:
 - deterministic fake adapters support kernel tests without real providers;
 - observability projection summarizes runtime state from events;
 - `npm.cmd run test:graph-kernel`, `npm.cmd run lint:graph-kernel`, `npx.cmd tsc --noEmit --pretty false`, and `npm.cmd run build` complete without Phase 1 regressions.
+
+## Parallelism Semantics
+
+The Phase 1 kernel implements deterministic logical fan-out, not actual concurrent handler execution. When a `branch` node selects multiple outgoing edges, the executor evaluates branch paths serially in deterministic edge order and joins their outputs into a stable `branches` array. The kernel does not claim race handling, concurrent state conflict detection, or real worker-level parallelism.
+
+## Retry Semantics
+
+`maxAttempts` means retry attempts after the initial handler invocation. For example, `maxAttempts: 2` allows up to three handler invocations: the initial attempt plus two retries. Backoff is deterministic and recorded in `node_retry_scheduled` events.
+
+## Checkpoint Persistence Limitation
+
+The provided `InMemoryEventStore` and `InMemoryCheckpointStore` are not process-durable persistence. They support resumption through shared in-memory stores within the same process or test harness. Production durable storage, process recovery, database persistence, graph-run APIs, and operator dashboards remain outside Phase 1 and require explicit Phase 2 authorization.
 
 ## Schema And Runtime Alignment
 

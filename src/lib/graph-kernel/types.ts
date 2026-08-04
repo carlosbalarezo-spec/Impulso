@@ -274,6 +274,8 @@ export interface ExecutionEvent {
   id: string;
   graphRunId: string;
   graphId: string;
+  correlationId: string;
+  causationId?: string;
   type: ExecutionEventType;
   sequence: number;
   occurredAt: string;

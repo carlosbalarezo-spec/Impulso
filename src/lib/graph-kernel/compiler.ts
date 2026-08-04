@@ -3,6 +3,7 @@ import type {
   CompiledGraph,
   EdgeDefinition,
   GraphDefinition,
+  KernelValueSchema,
   NodeDefinition,
   PolicyDecision,
 } from './types';
@@ -45,12 +46,22 @@ export function compileGraph(
     if (edge.from === edge.to && !definition.allowCycles) {
       issues.push(`Self edge ${edge.id} requires allowCycles`);
     }
+    const fromNode = nodesById.get(edge.from);
+    const toNode = nodesById.get(edge.to);
+    if (fromNode?.outputSchema && toNode?.inputSchema && !schemasCompatible(fromNode.outputSchema, toNode.inputSchema)) {
+      issues.push(`Schema mismatch on edge ${edge.id}: ${edge.from} output is incompatible with ${edge.to} input`);
+    }
     addEdge(edgesByFrom, edge.from, edge);
     addEdge(edgesByTo, edge.to, edge);
   }
 
   sortEdgeMap(edgesByFrom);
   sortEdgeMap(edgesByTo);
+
+  const entryNode = nodesById.get(definition.entryNodeId);
+  if (entryNode?.inputSchema && !schemasCompatible(definition.inputSchema, entryNode.inputSchema)) {
+    issues.push(`Schema mismatch from graph input to entry node ${entryNode.id}`);
+  }
 
   for (const terminalNodeId of terminalNodeIds) {
     if ((edgesByFrom.get(terminalNodeId) ?? []).length > 0) {
@@ -151,6 +162,40 @@ function validateCapabilityContract(
   if (capability.outputSchema && !node.outputSchema) {
     issues.push(`Node ${node.id} must declare outputSchema for capability ${capability.id}`);
   }
+}
+
+function schemasCompatible(producer: KernelValueSchema, consumer: KernelValueSchema): boolean {
+  if (producer.kind === 'any' || consumer.kind === 'any') return true;
+  if (producer.kind !== consumer.kind) return false;
+
+  if (producer.kind === 'array' && consumer.items && producer.items) {
+    return schemasCompatible(producer.items, consumer.items);
+  }
+
+  if (producer.kind === 'object') {
+    const producerProperties = producer.properties ?? {};
+    const consumerProperties = consumer.properties ?? {};
+    for (const requiredKey of consumer.required ?? []) {
+      if (!producerProperties[requiredKey]) return false;
+    }
+    for (const [key, consumerChild] of Object.entries(consumerProperties)) {
+      const producerChild = producerProperties[key];
+      if (producerChild && !schemasCompatible(producerChild, consumerChild)) return false;
+    }
+  }
+
+  if (consumer.enum) {
+    if (!producer.enum) return false;
+    return consumer.enum.every((consumerValue) => (
+      producer.enum?.some((producerValue) => JSON.stringify(producerValue) === JSON.stringify(consumerValue))
+    ));
+  }
+
+  if (consumer.kind === 'literal') {
+    return JSON.stringify(producer.literal) === JSON.stringify(consumer.literal);
+  }
+
+  return true;
 }
 
 function findReachable(entryNodeId: string, edgesByFrom: Map<string, EdgeDefinition[]>): Set<string> {
