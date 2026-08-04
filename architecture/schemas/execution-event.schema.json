@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://impulso.local/architecture/schemas/execution-event.schema.json",
+  "title": "IMPULSO Execution Event Proposal",
+  "description": "Non-executable Phase 0 proposal for append-only graph events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "graphRunId",
+    "graphId",
+    "graphVersion",
+    "sequenceNumber",
+    "timestamp",
+    "actor",
+    "causationId",
+    "correlationId",
+    "payloadSchemaVersion",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "eventType": {
+      "type": "string",
+      "enum": [
+        "graph_run_created",
+        "graph_run_started",
+        "graph_run_suspended",
+        "graph_run_resumed",
+        "graph_run_completed",
+        "graph_run_failed",
+        "graph_run_cancelled",
+        "node_scheduled",
+        "node_started",
+        "node_completed",
+        "node_failed",
+        "retry_scheduled",
+        "timeout_triggered",
+        "checkpoint_created",
+        "checkpoint_restored",
+        "model_call_requested",
+        "model_call_completed",
+        "model_call_failed",
+        "tool_call_requested",
+        "tool_call_completed",
+        "tool_call_failed",
+        "state_patch_proposed",
+        "state_patch_committed",
+        "review_requested",
+        "review_resolved",
+        "budget_warning_raised",
+        "budget_exceeded",
+        "artifact_created",
+        "policy_decision_recorded"
+      ]
+    },
+    "graphRunId": {
+      "type": "string"
+    },
+    "graphId": {
+      "type": "string"
+    },
+    "graphVersion": {
+      "type": "string"
+    },
+    "nodeRunId": {
+      "type": "string"
+    },
+    "sequenceNumber": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actorType",
+        "actorId"
+      ],
+      "properties": {
+        "actorType": {
+          "type": "string",
+          "enum": [
+            "system",
+            "user",
+            "agent",
+            "tool",
+            "model",
+            "reviewer"
+          ]
+        },
+        "actorId": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      }
+    },
+    "causationId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string"
+    },
+    "payloadSchemaVersion": {
+      "type": "string"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "integrityHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

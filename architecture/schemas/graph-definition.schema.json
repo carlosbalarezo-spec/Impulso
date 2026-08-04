@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://impulso.local/architecture/schemas/graph-definition.schema.json",
+  "title": "IMPULSO Graph Definition Proposal",
+  "description": "Non-executable Phase 0 proposal for a versioned graph definition.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "proposalStatus",
+    "graphId",
+    "graphVersion",
+    "purpose",
+    "ownerDomain",
+    "inputSchemaRef",
+    "outputSchemaRef",
+    "sharedStateSchemaRef",
+    "nodeDefinitions",
+    "entryNodeId",
+    "terminalNodeIds",
+    "transitions",
+    "checkpointStrategy",
+    "suspensionRules",
+    "humanApprovalGates",
+    "errorTaxonomy",
+    "budgetPolicy",
+    "provenanceRequirements",
+    "auditEvents",
+    "acceptanceCriteria"
+  ],
+  "properties": {
+    "proposalStatus": {
+      "type": "string",
+      "const": "phase0_non_executable_proposal"
+    },
+    "graphId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_\\-]{2,127}$"
+    },
+    "graphVersion": {
+      "type": "string",
+      "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ownerDomain": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inputSchemaRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputSchemaRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sharedStateSchemaRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nodeDefinitions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "node-definition.schema.json"
+      }
+    },
+    "entryNodeId": {
+      "type": "string"
+    },
+    "terminalNodeIds": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/transition"
+      }
+    },
+    "parallelBranches": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/parallelBranch"
+      }
+    },
+    "joinSemantics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/join"
+      }
+    },
+    "cancellationSemantics": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotencyStrategy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "compensationStrategy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "checkpointStrategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "frequency"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "event_sourced",
+            "explicit_snapshots",
+            "hybrid"
+          ]
+        },
+        "frequency": {
+          "type": "string",
+          "enum": [
+            "after_each_node",
+            "before_side_effect",
+            "approval_gate_only",
+            "custom"
+          ]
+        }
+      }
+    },
+    "suspensionRules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/suspensionRule"
+      }
+    },
+    "humanApprovalGates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/approvalGate"
+      }
+    },
+    "errorTaxonomy": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/errorCode"
+      }
+    },
+    "budgetPolicy": {
+      "$ref": "#/$defs/budgetPolicy"
+    },
+    "provenanceRequirements": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "auditEvents": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "acceptanceCriteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "condition",
+        "kind"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "condition": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "unconditional",
+            "conditional",
+            "failure",
+            "review_resolution"
+          ]
+        }
+      }
+    },
+    "parallelBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "branchId",
+        "sourceNodeId",
+        "branchNodeIds"
+      ],
+      "properties": {
+        "branchId": {
+          "type": "string"
+        },
+        "sourceNodeId": {
+          "type": "string"
+        },
+        "branchNodeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "join": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "joinNodeId",
+        "waitFor",
+        "onPartialFailure"
+      ],
+      "properties": {
+        "joinNodeId": {
+          "type": "string"
+        },
+        "waitFor": {
+          "type": "string",
+          "enum": [
+            "all",
+            "any",
+            "quorum"
+          ]
+        },
+        "onPartialFailure": {
+          "type": "string",
+          "enum": [
+            "fail_join",
+            "continue_with_warnings",
+            "request_review"
+          ]
+        }
+      }
+    },
+    "suspensionRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "resumeCondition"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "resumeCondition": {
+          "type": "string"
+        }
+      }
+    },
+    "approvalGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gateId",
+        "nodeId",
+        "reviewerRole",
+        "availableActions"
+      ],
+      "properties": {
+        "gateId": {
+          "type": "string"
+        },
+        "nodeId": {
+          "type": "string"
+        },
+        "reviewerRole": {
+          "type": "string"
+        },
+        "availableActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "errorCode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "description",
+        "recoverable"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "recoverable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "budgetPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tokenBudget",
+        "financialBudget"
+      ],
+      "properties": {
+        "tokenBudget": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "financialBudget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "currency",
+            "maximumAmount"
+          ],
+          "properties": {
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "maximumAmount": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "warningThresholdPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    }
+  }
+}

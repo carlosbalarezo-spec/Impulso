@@ -1,0 +1,808 @@
+{
+  "$schema": "../schemas/graph-definition.schema.json",
+  "proposalStatus": "phase0_non_executable_proposal",
+  "graphId": "profile_anamnesis",
+  "graphVersion": "v0.0.1",
+  "purpose": "Interview a user for one profile, discover purpose and identity signals, surface gaps and contradictions, synthesize an identity draft, require human approval, and persist an approved profile version.",
+  "ownerDomain": "identity",
+  "inputSchemaRef": "impulso://schemas/profile-anamnesis/input/v0.0.1",
+  "outputSchemaRef": "impulso://schemas/profile-anamnesis/output/v0.0.1",
+  "sharedStateSchemaRef": "../schemas/graph-state.schema.json",
+  "nodeDefinitions": [
+    {
+      "nodeId": "initialize_session",
+      "purpose": "Create a durable interview session and initialize profile-scoped graph state.",
+      "nodeType": "deterministic",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/initialize-session-input/v0.0.1",
+        "description": "User ID, profile label, locale, and starting intent."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/initialize-session-output/v0.0.1",
+        "description": "Interview session ID and initial state patch proposal."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/session",
+          "operation": "replace",
+          "reducer": "initializeSession"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 5000,
+        "onTimeout": "fail_graph"
+      },
+      "retryPolicy": {
+        "maxAttempts": 1,
+        "backoff": "none"
+      },
+      "failureBehavior": {
+        "onValidationFailure": "fail_graph",
+        "onUnhandledError": "fail_graph",
+        "recoverableErrorCodes": []
+      }
+    },
+    {
+      "nodeId": "collect_context",
+      "purpose": "Collect user-provided profile context as explicit interview evidence.",
+      "nodeType": "human_review",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/collect-context-input/v0.0.1",
+        "description": "Current session state and initial context prompts."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/collect-context-output/v0.0.1",
+        "description": "Interview turn records and evidence references."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/interviewTurns",
+          "operation": "append",
+          "reducer": "appendInterviewTurn"
+        }
+      ],
+      "humanApprovalGateId": "context_capture_gate",
+      "timeoutPolicy": {
+        "timeoutMs": 604800000,
+        "onTimeout": "suspend_graph"
+      },
+      "retryPolicy": {
+        "maxAttempts": 1,
+        "backoff": "none"
+      },
+      "failureBehavior": {
+        "onValidationFailure": "request_review",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "USER_INPUT_INCOMPLETE"
+        ]
+      }
+    },
+    {
+      "nodeId": "generate_adaptive_question",
+      "purpose": "Generate the next interview question from explicit state, gaps, and profile goals.",
+      "nodeType": "agent",
+      "capabilityId": "interviewer",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/adaptive-question-input/v0.0.1",
+        "description": "Interview state, hypotheses, unresolved gaps, and contradictions."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/adaptive-question-output/v0.0.1",
+        "description": "One question, rationale, expected evidence target, and confidence."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/pendingQuestion",
+          "operation": "replace",
+          "reducer": "setPendingQuestion"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 30000,
+        "onTimeout": "retry"
+      },
+      "retryPolicy": {
+        "maxAttempts": 2,
+        "backoff": "fixed",
+        "retryableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      },
+      "budgetPolicy": {
+        "tokenBudget": 1200
+      },
+      "provenanceRequirements": [
+        "Question rationale cites state fields and evidence IDs used."
+      ],
+      "failureBehavior": {
+        "onValidationFailure": "retry",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      }
+    },
+    {
+      "nodeId": "interpret_answer",
+      "purpose": "Interpret a user answer into typed signals without treating model output as truth.",
+      "nodeType": "agent",
+      "capabilityId": "answer_interpreter",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/interpret-answer-input/v0.0.1",
+        "description": "User answer, pending question, and current interview state."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/interpret-answer-output/v0.0.1",
+        "description": "Extracted signals, evidence references, uncertainty, and proposed hypotheses."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/interpretedSignals",
+          "operation": "append",
+          "reducer": "appendInterpretedSignals"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 30000,
+        "onTimeout": "retry"
+      },
+      "retryPolicy": {
+        "maxAttempts": 2,
+        "backoff": "fixed",
+        "retryableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      },
+      "budgetPolicy": {
+        "tokenBudget": 1600
+      },
+      "provenanceRequirements": [
+        "Each interpreted signal links to an interview turn ID."
+      ],
+      "failureBehavior": {
+        "onValidationFailure": "retry",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      }
+    },
+    {
+      "nodeId": "update_hypotheses",
+      "purpose": "Update profile hypotheses through a deterministic reducer over interpreted evidence.",
+      "nodeType": "deterministic",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/update-hypotheses-input/v0.0.1",
+        "description": "Current hypotheses and interpreted signals."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/update-hypotheses-output/v0.0.1",
+        "description": "Validated hypothesis patch and resulting hypothesis version."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/hypotheses",
+          "operation": "replace",
+          "reducer": "updateHypotheses"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 5000,
+        "onTimeout": "fail_node"
+      },
+      "retryPolicy": {
+        "maxAttempts": 1,
+        "backoff": "none"
+      },
+      "failureBehavior": {
+        "onValidationFailure": "fail_node",
+        "onUnhandledError": "fail_graph",
+        "recoverableErrorCodes": []
+      }
+    },
+    {
+      "nodeId": "detect_gaps",
+      "purpose": "Identify missing identity, audience, voice, policy, or evidence dimensions.",
+      "nodeType": "agent",
+      "capabilityId": "identity_synthesizer",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/detect-gaps-input/v0.0.1",
+        "description": "Current hypotheses and required identity package dimensions."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/detect-gaps-output/v0.0.1",
+        "description": "Gap list, severity, suggested clarifying questions, and confidence."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/gaps",
+          "operation": "replace",
+          "reducer": "setGaps"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 30000,
+        "onTimeout": "retry"
+      },
+      "retryPolicy": {
+        "maxAttempts": 2,
+        "backoff": "fixed",
+        "retryableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      },
+      "budgetPolicy": {
+        "tokenBudget": 1000
+      },
+      "failureBehavior": {
+        "onValidationFailure": "retry",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      }
+    },
+    {
+      "nodeId": "detect_contradictions",
+      "purpose": "Identify contradictions between interview evidence, hypotheses, and requested positioning.",
+      "nodeType": "agent",
+      "capabilityId": "contradiction_detector",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/detect-contradictions-input/v0.0.1",
+        "description": "Interview evidence, interpreted signals, and current hypotheses."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/detect-contradictions-output/v0.0.1",
+        "description": "Contradiction list, evidence links, severity, and resolution options."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/contradictions",
+          "operation": "replace",
+          "reducer": "setContradictions"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 30000,
+        "onTimeout": "retry"
+      },
+      "retryPolicy": {
+        "maxAttempts": 2,
+        "backoff": "fixed",
+        "retryableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      },
+      "budgetPolicy": {
+        "tokenBudget": 1000
+      },
+      "failureBehavior": {
+        "onValidationFailure": "retry",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      }
+    },
+    {
+      "nodeId": "request_clarification",
+      "purpose": "Suspend for user clarification when gaps or contradictions block synthesis.",
+      "nodeType": "human_review",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/request-clarification-input/v0.0.1",
+        "description": "Gap and contradiction evidence package."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/request-clarification-output/v0.0.1",
+        "description": "Clarification answer and evidence references."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/interviewTurns",
+          "operation": "append",
+          "reducer": "appendClarificationTurn"
+        }
+      ],
+      "humanApprovalGateId": "clarification_gate",
+      "timeoutPolicy": {
+        "timeoutMs": 604800000,
+        "onTimeout": "suspend_graph"
+      },
+      "retryPolicy": {
+        "maxAttempts": 1,
+        "backoff": "none"
+      },
+      "failureBehavior": {
+        "onValidationFailure": "request_review",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "USER_INPUT_INCOMPLETE"
+        ]
+      }
+    },
+    {
+      "nodeId": "synthesize_identity",
+      "purpose": "Synthesize a profile identity draft with evidence links and unresolved assumptions.",
+      "nodeType": "agent",
+      "capabilityId": "identity_synthesizer",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/synthesize-identity-input/v0.0.1",
+        "description": "Interview evidence, hypotheses, gaps, contradictions, and synthesis requirements."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/synthesize-identity-output/v0.0.1",
+        "description": "Identity draft, confidence values, assumptions, evidence map, and review package."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/identityDraft",
+          "operation": "replace",
+          "reducer": "setIdentityDraft"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 60000,
+        "onTimeout": "retry"
+      },
+      "retryPolicy": {
+        "maxAttempts": 2,
+        "backoff": "fixed",
+        "retryableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      },
+      "budgetPolicy": {
+        "tokenBudget": 3000
+      },
+      "provenanceRequirements": [
+        "Each identity field links to interview evidence or is marked as an unresolved assumption."
+      ],
+      "failureBehavior": {
+        "onValidationFailure": "retry",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      }
+    },
+    {
+      "nodeId": "user_review",
+      "purpose": "Request explicit human review of the synthesized identity draft.",
+      "nodeType": "human_review",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/user-review-input/v0.0.1",
+        "description": "Identity draft and evidence package."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/user-review-output/v0.0.1",
+        "description": "Decision, comments, edited fields, and decision provenance."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/reviewDecisions",
+          "operation": "append",
+          "reducer": "appendReviewDecision"
+        }
+      ],
+      "humanApprovalGateId": "identity_approval_gate",
+      "timeoutPolicy": {
+        "timeoutMs": 604800000,
+        "onTimeout": "suspend_graph"
+      },
+      "retryPolicy": {
+        "maxAttempts": 1,
+        "backoff": "none"
+      },
+      "failureBehavior": {
+        "onValidationFailure": "request_review",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "USER_INPUT_INCOMPLETE"
+        ]
+      }
+    },
+    {
+      "nodeId": "revise_identity",
+      "purpose": "Apply reviewer-requested revisions through validated patch semantics.",
+      "nodeType": "agent",
+      "capabilityId": "identity_synthesizer",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/revise-identity-input/v0.0.1",
+        "description": "Review comments, editable fields, and current identity draft."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/revise-identity-output/v0.0.1",
+        "description": "Revised identity draft and evidence-preserving diff."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/identityDraft",
+          "operation": "replace",
+          "reducer": "reviseIdentityDraft"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 60000,
+        "onTimeout": "retry"
+      },
+      "retryPolicy": {
+        "maxAttempts": 2,
+        "backoff": "fixed",
+        "retryableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      },
+      "budgetPolicy": {
+        "tokenBudget": 2500
+      },
+      "failureBehavior": {
+        "onValidationFailure": "retry",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "MODEL_TIMEOUT",
+          "STRUCTURED_OUTPUT_INVALID"
+        ]
+      }
+    },
+    {
+      "nodeId": "approve_identity",
+      "purpose": "Validate final approval decision and prepare immutable profile version output.",
+      "nodeType": "deterministic",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/approve-identity-input/v0.0.1",
+        "description": "Approved review decision and final identity draft."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/approve-identity-output/v0.0.1",
+        "description": "Approved identity package ready for persistence."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/approvedIdentity",
+          "operation": "replace",
+          "reducer": "setApprovedIdentity"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 5000,
+        "onTimeout": "fail_graph"
+      },
+      "retryPolicy": {
+        "maxAttempts": 1,
+        "backoff": "none"
+      },
+      "failureBehavior": {
+        "onValidationFailure": "fail_graph",
+        "onUnhandledError": "fail_graph",
+        "recoverableErrorCodes": []
+      }
+    },
+    {
+      "nodeId": "persist_profile",
+      "purpose": "Persist the approved profile version through an idempotent storage gateway.",
+      "nodeType": "tool",
+      "capabilityId": "profile_persistence_writer",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/persist-profile-input/v0.0.1",
+        "description": "Approved identity package, profile scope, and idempotency key."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/persist-profile-output/v0.0.1",
+        "description": "Persisted profile version ID and write provenance."
+      },
+      "allowedStateMutations": [
+        {
+          "path": "/persistedProfileVersion",
+          "operation": "replace",
+          "reducer": "setPersistedProfileVersion"
+        }
+      ],
+      "timeoutPolicy": {
+        "timeoutMs": 10000,
+        "onTimeout": "retry"
+      },
+      "retryPolicy": {
+        "maxAttempts": 3,
+        "backoff": "exponential",
+        "retryableErrorCodes": [
+          "STORAGE_TRANSIENT_FAILURE"
+        ]
+      },
+      "provenanceRequirements": [
+        "Write records graph run ID, graph version, identity approval review task, and idempotency key."
+      ],
+      "failureBehavior": {
+        "onValidationFailure": "fail_graph",
+        "onUnhandledError": "suspend_graph",
+        "recoverableErrorCodes": [
+          "STORAGE_TRANSIENT_FAILURE"
+        ]
+      }
+    },
+    {
+      "nodeId": "completed",
+      "purpose": "Terminal success state for an approved and persisted profile version.",
+      "nodeType": "terminal",
+      "inputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/completed-input/v0.0.1",
+        "description": "Persisted profile version output."
+      },
+      "outputContract": {
+        "schemaRef": "impulso://schemas/profile-anamnesis/completed-output/v0.0.1",
+        "description": "Graph output summary."
+      },
+      "allowedStateMutations": [],
+      "timeoutPolicy": {
+        "timeoutMs": 1000,
+        "onTimeout": "fail_graph"
+      },
+      "retryPolicy": {
+        "maxAttempts": 1,
+        "backoff": "none"
+      },
+      "failureBehavior": {
+        "onValidationFailure": "fail_graph",
+        "onUnhandledError": "fail_graph",
+        "recoverableErrorCodes": []
+      }
+    }
+  ],
+  "entryNodeId": "initialize_session",
+  "terminalNodeIds": [
+    "completed"
+  ],
+  "transitions": [
+    {
+      "from": "initialize_session",
+      "to": "collect_context",
+      "condition": "session initialized",
+      "kind": "unconditional"
+    },
+    {
+      "from": "collect_context",
+      "to": "generate_adaptive_question",
+      "condition": "initial context collected",
+      "kind": "unconditional"
+    },
+    {
+      "from": "generate_adaptive_question",
+      "to": "interpret_answer",
+      "condition": "user answered pending question",
+      "kind": "unconditional"
+    },
+    {
+      "from": "interpret_answer",
+      "to": "update_hypotheses",
+      "condition": "answer interpretation validated",
+      "kind": "unconditional"
+    },
+    {
+      "from": "update_hypotheses",
+      "to": "detect_gaps",
+      "condition": "hypotheses updated",
+      "kind": "unconditional"
+    },
+    {
+      "from": "update_hypotheses",
+      "to": "detect_contradictions",
+      "condition": "hypotheses updated",
+      "kind": "unconditional"
+    },
+    {
+      "from": "detect_gaps",
+      "to": "request_clarification",
+      "condition": "blocking gaps exist",
+      "kind": "conditional"
+    },
+    {
+      "from": "detect_contradictions",
+      "to": "request_clarification",
+      "condition": "blocking contradictions exist",
+      "kind": "conditional"
+    },
+    {
+      "from": "request_clarification",
+      "to": "interpret_answer",
+      "condition": "clarification received",
+      "kind": "review_resolution"
+    },
+    {
+      "from": "detect_gaps",
+      "to": "synthesize_identity",
+      "condition": "no blocking gaps remain and contradiction check passed",
+      "kind": "conditional"
+    },
+    {
+      "from": "detect_contradictions",
+      "to": "synthesize_identity",
+      "condition": "no blocking contradictions remain and gap check passed",
+      "kind": "conditional"
+    },
+    {
+      "from": "synthesize_identity",
+      "to": "user_review",
+      "condition": "identity draft validated",
+      "kind": "unconditional"
+    },
+    {
+      "from": "user_review",
+      "to": "revise_identity",
+      "condition": "review decision is request_revision or edit_and_approve requires model normalization",
+      "kind": "review_resolution"
+    },
+    {
+      "from": "revise_identity",
+      "to": "user_review",
+      "condition": "revised identity draft validated",
+      "kind": "unconditional"
+    },
+    {
+      "from": "user_review",
+      "to": "approve_identity",
+      "condition": "review decision is approve",
+      "kind": "review_resolution"
+    },
+    {
+      "from": "approve_identity",
+      "to": "persist_profile",
+      "condition": "approval gate satisfied",
+      "kind": "unconditional"
+    },
+    {
+      "from": "persist_profile",
+      "to": "completed",
+      "condition": "profile version persisted idempotently",
+      "kind": "unconditional"
+    }
+  ],
+  "parallelBranches": [
+    {
+      "branchId": "gap_and_contradiction_analysis",
+      "sourceNodeId": "update_hypotheses",
+      "branchNodeIds": [
+        "detect_gaps",
+        "detect_contradictions"
+      ]
+    }
+  ],
+  "joinSemantics": [
+    {
+      "joinNodeId": "synthesize_identity",
+      "waitFor": "all",
+      "onPartialFailure": "request_review"
+    }
+  ],
+  "cancellationSemantics": "A user or authorized operator may cancel before persistence; cancellation emits graph_run_cancelled and leaves interview evidence read-only.",
+  "idempotencyStrategy": "External persistence uses graphRunId plus approved identity hash as the idempotency key.",
+  "compensationStrategy": "If persistence succeeds but terminal event fails, resume checks the idempotency key before writing again.",
+  "checkpointStrategy": {
+    "mode": "event_sourced",
+    "frequency": "after_each_node"
+  },
+  "suspensionRules": [
+    {
+      "reason": "awaiting_user_context",
+      "resumeCondition": "User submits context through collect_context review task."
+    },
+    {
+      "reason": "awaiting_clarification",
+      "resumeCondition": "User resolves clarification review task."
+    },
+    {
+      "reason": "awaiting_identity_approval",
+      "resumeCondition": "Authorized reviewer resolves identity approval gate."
+    }
+  ],
+  "humanApprovalGates": [
+    {
+      "gateId": "context_capture_gate",
+      "nodeId": "collect_context",
+      "reviewerRole": "profile_owner",
+      "availableActions": [
+        "approve",
+        "request_revision",
+        "cancel"
+      ]
+    },
+    {
+      "gateId": "clarification_gate",
+      "nodeId": "request_clarification",
+      "reviewerRole": "profile_owner",
+      "availableActions": [
+        "approve",
+        "request_revision",
+        "cancel"
+      ]
+    },
+    {
+      "gateId": "identity_approval_gate",
+      "nodeId": "user_review",
+      "reviewerRole": "profile_owner",
+      "availableActions": [
+        "approve",
+        "reject",
+        "request_revision",
+        "edit_and_approve",
+        "cancel"
+      ]
+    }
+  ],
+  "errorTaxonomy": [
+    {
+      "code": "USER_INPUT_INCOMPLETE",
+      "description": "Required user response is empty or cannot be mapped to the node contract.",
+      "recoverable": true
+    },
+    {
+      "code": "MODEL_TIMEOUT",
+      "description": "Model call exceeded node timeout.",
+      "recoverable": true
+    },
+    {
+      "code": "STRUCTURED_OUTPUT_INVALID",
+      "description": "Model output failed schema validation.",
+      "recoverable": true
+    },
+    {
+      "code": "APPROVAL_REJECTED",
+      "description": "Reviewer rejected the identity draft.",
+      "recoverable": false
+    },
+    {
+      "code": "STORAGE_TRANSIENT_FAILURE",
+      "description": "Profile persistence failed with a recoverable storage error.",
+      "recoverable": true
+    }
+  ],
+  "budgetPolicy": {
+    "tokenBudget": 20000,
+    "financialBudget": {
+      "currency": "USD",
+      "maximumAmount": 2.5
+    },
+    "warningThresholdPercent": 80
+  },
+  "provenanceRequirements": [
+    "Every identity field links to interview evidence or unresolved assumption.",
+    "Every model-produced interpretation records model call metadata and structured-output validation result.",
+    "Every human decision records review task ID and reviewer role.",
+    "Profile persistence records idempotency key and approved identity hash."
+  ],
+  "auditEvents": [
+    "graph_run_created",
+    "graph_run_started",
+    "node_scheduled",
+    "node_started",
+    "model_call_requested",
+    "model_call_completed",
+    "state_patch_proposed",
+    "state_patch_committed",
+    "review_requested",
+    "review_resolved",
+    "checkpoint_created",
+    "artifact_created",
+    "policy_decision_recorded",
+    "graph_run_completed",
+    "graph_run_failed",
+    "graph_run_cancelled"
+  ],
+  "acceptanceCriteria": [
+    "Graph definition validates against the Phase 0 schema proposal.",
+    "No node can mutate state outside declared reducers.",
+    "Identity approval gate is required before persistence.",
+    "Profile persistence is idempotent.",
+    "The graph remains non-executable in Phase 0."
+  ]
+}

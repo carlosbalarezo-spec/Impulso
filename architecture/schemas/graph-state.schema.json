@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://impulso.local/architecture/schemas/graph-state.schema.json",
+  "title": "IMPULSO Graph State Schema Proposal",
+  "description": "Non-executable Phase 0 proposal for versioned shared graph state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stateSchemaId",
+    "schemaVersion",
+    "graphId",
+    "stateVersion",
+    "fields",
+    "reducers",
+    "patchContract"
+  ],
+  "properties": {
+    "stateSchemaId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_\\-]{2,127}$"
+    },
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "graphId": {
+      "type": "string"
+    },
+    "stateVersion": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fields": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/stateField"
+      }
+    },
+    "reducers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reducer"
+      }
+    },
+    "patchContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy",
+        "requiresPreviousStateVersion",
+        "recordsCausation",
+        "recordsCorrelation"
+      ],
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "json_patch",
+            "typed_reducer_input"
+          ]
+        },
+        "requiresPreviousStateVersion": {
+          "type": "boolean",
+          "const": true
+        },
+        "recordsCausation": {
+          "type": "boolean",
+          "const": true
+        },
+        "recordsCorrelation": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stateField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "description",
+        "schema"
+      ],
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "object"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "internal",
+            "reviewer_visible",
+            "user_visible"
+          ]
+        }
+      }
+    },
+    "reducer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reducerId",
+        "inputSchemaRef",
+        "allowedPaths"
+      ],
+      "properties": {
+        "reducerId": {
+          "type": "string"
+        },
+        "inputSchemaRef": {
+          "type": "string"
+        },
+        "allowedPaths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        }
+      }
+    }
+  }
+}

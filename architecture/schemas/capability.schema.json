@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://impulso.local/architecture/schemas/capability.schema.json",
+  "title": "IMPULSO Capability Definition Proposal",
+  "description": "Non-executable Phase 0 proposal for narrow agent/tool/model capability registration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capabilityId",
+    "responsibility",
+    "allowedGraphNodes",
+    "allowedTools",
+    "allowedModelClasses",
+    "inputSchemaRef",
+    "outputSchemaRef",
+    "systemInstructionRef",
+    "tokenBudget",
+    "financialBudget",
+    "timeoutMs",
+    "confidenceReportingContract",
+    "prohibitedActions",
+    "escalationRules",
+    "failureBehavior"
+  ],
+  "properties": {
+    "capabilityId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_\\-]{2,127}$"
+    },
+    "responsibility": {
+      "type": "string",
+      "minLength": 1
+    },
+    "allowedGraphNodes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowedTools": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowedModelClasses": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "small_text",
+          "large_text",
+          "reasoning",
+          "vision",
+          "audio",
+          "multimodal"
+        ]
+      }
+    },
+    "inputSchemaRef": {
+      "type": "string"
+    },
+    "outputSchemaRef": {
+      "type": "string"
+    },
+    "systemInstructionRef": {
+      "type": "string"
+    },
+    "tokenBudget": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "financialBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "maximumAmount"
+      ],
+      "properties": {
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "maximumAmount": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "confidenceReportingContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requiresConfidence",
+        "requiresUncertaintyNotes"
+      ],
+      "properties": {
+        "requiresConfidence": {
+          "type": "boolean",
+          "const": true
+        },
+        "requiresUncertaintyNotes": {
+          "type": "boolean",
+          "const": true
+        },
+        "minimumConfidenceForAutoProgress": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "prohibitedActions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "escalationRules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "failureBehavior": {
+      "type": "string",
+      "enum": [
+        "fail_node",
+        "retry",
+        "request_review",
+        "suspend_graph",
+        "fail_graph"
+      ]
+    }
+  }
+}
