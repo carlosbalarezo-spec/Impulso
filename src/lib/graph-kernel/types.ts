@@ -274,12 +274,14 @@ export interface ExecutionEvent {
   id: string;
   graphRunId: string;
   graphId: string;
+  graphVersion: string;
   correlationId: string;
   causationId?: string;
   type: ExecutionEventType;
   sequence: number;
   occurredAt: string;
   nodeId?: string;
+  nodeRunId?: string;
   attempt?: number;
   payload: JsonObject;
 }

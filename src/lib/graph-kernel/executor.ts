@@ -751,12 +751,14 @@ export class GraphExecutor {
     const event = createExecutionEvent({
       graphRunId: run.graphRunId,
       graphId: run.graphId,
+      graphVersion: this.graph.definition.version,
       correlationId: run.graphRunId,
       causationId: previousEvent?.id,
       type,
       sequence: this.eventStore.lastSequence(run.graphRunId) + 1,
       occurredAt: run.now(),
       nodeId,
+      nodeRunId: nodeId ? `${run.graphRunId}:${nodeId}:attempt-${attempt ?? 1}` : undefined,
       attempt,
       payload: payloadOf(payload),
     });

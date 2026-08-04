@@ -2,11 +2,13 @@
 
 ## Active Authorization
 
-Current authorized phase: Phase 1 - Graph Kernel.
+Current authorized phase: Phase 2 - Persistence And Operational Visibility.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
-Phase 2 has not begun and requires explicit user authorization.
+Phase 2 is implemented on `codex/persistence-observability-phase-2`.
+
+Phase 3 has not begun and requires explicit user authorization.
 
 ## Phase 0 - Discovery And Architecture
 
@@ -68,17 +70,30 @@ Explicitly excluded from Phase 1:
 
 ## Phase 2 - Persistence And Operational Visibility
 
-Purpose:
+Implemented scope:
 
-- production persistence model;
-- event persistence;
-- graph-run APIs;
-- execution timeline;
-- tracing;
-- structured logging;
-- cost accounting;
-- budget reports;
-- operator dashboards.
+- PostgreSQL production schema contract;
+- deterministic local persistence adapter for integration tests;
+- persistent graph definition, graph run, node run, event, checkpoint, review,
+  idempotency, call, and usage records;
+- process-restart restoration through reconstructed repositories and stores;
+- optimistic concurrency and append-only event invariants;
+- execution timeline and typed operational query services;
+- retry, failure, review, checkpoint, policy, usage, and idempotency inspection;
+- structured logging with sensitive payload redaction;
+- OpenTelemetry-compatible tracing abstraction;
+- health and readiness checks;
+- retention and archival policy documentation.
+
+Explicitly excluded from Phase 2:
+
+- Profile Anamnesis business workflow;
+- editorial workflow;
+- media workflow;
+- real model providers;
+- real external tools;
+- product-facing dashboards;
+- API routes or UI.
 
 ## Phase 3 - Profile Anamnesis Vertical Slice
 
