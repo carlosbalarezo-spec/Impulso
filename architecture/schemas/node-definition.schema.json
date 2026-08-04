@@ -86,6 +86,8 @@
           "type": "string",
           "enum": [
             "fail_node",
+            "fail_graph",
+            "retry",
             "request_review",
             "suspend_graph"
           ]

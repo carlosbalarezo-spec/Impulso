@@ -238,6 +238,10 @@ Baseline and validation:
 | Command | Result | Evidence |
 | --- | --- | --- |
 | JSON syntax check | Passed | 7/7 new JSON schema/example files parsed. |
+| Draft 2020-12 schema validation | Passed after closure correction | 6/6 schema files validate as JSON Schema with Ajv 8.20.0. |
+| Schema reference resolution | Passed after closure correction | All schema `$ref` values resolve through the Ajv registry. |
+| Profile Anamnesis graph validation | Passed after closure correction | `architecture/examples/profile-anamnesis.graph.json` validates against `graph-definition.schema.json`. |
+| Example cross-reference consistency | Passed after closure correction | Node, capability ID, state mutation, review gate, and audit event references are internally consistent with their respective schema contracts. |
 | `git diff --check` | Passed | No whitespace errors; only CRLF warning for README. |
 | Terminology check | Passed | Phase 1 boundary, graph versioning, ReviewTask, and non-executable proposal terms found. |
 | Targeted secret scan | Passed | No secret-like values matched in Phase 0 artifacts. |
@@ -263,7 +267,16 @@ execution-permission issue, not a test assertion failure.
 
 ## Failures Introduced And Resolved
 
-No failures were introduced by Phase 0 docs/schema work.
+The stricter post-commit schema verification found two Phase 0 proposal defects:
+
+- `graph-definition.schema.json` did not allow an instance-level `$schema`
+  property, even though the Profile Anamnesis example correctly declared one.
+- `node-definition.schema.json` did not include `retry` or `fail_graph` in
+  `failureBehavior.onValidationFailure`, even though the example used those
+  intended policy outcomes.
+
+Both defects were corrected as Phase 0 schema/report-only changes. No runtime,
+agent, workflow, or integration code was added.
 
 ## Final Git Status At Report Creation
 

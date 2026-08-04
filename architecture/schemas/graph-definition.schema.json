@@ -28,6 +28,10 @@
     "acceptanceCriteria"
   ],
   "properties": {
+    "$schema": {
+      "type": "string",
+      "minLength": 1
+    },
     "proposalStatus": {
       "type": "string",
       "const": "phase0_non_executable_proposal"
