@@ -2,9 +2,11 @@
 
 ## Active Authorization
 
-Current authorized phase: Phase 0 - Discovery and Architecture.
+Current authorized phase: Phase 1 - Graph Kernel.
 
-Phase 1 has not begun and requires explicit user authorization.
+Phase 1 is implemented on `codex/graph-kernel-phase-1`.
+
+Phase 2 has not begun and requires explicit user authorization.
 
 ## Phase 0 - Discovery And Architecture
 
@@ -28,7 +30,7 @@ Excluded:
 
 ## Phase 1 - Graph Kernel
 
-Proposed scope after explicit approval:
+Implemented scope:
 
 - graph-definition schemas hardened into runtime validation;
 - graph compiler;

@@ -10,6 +10,8 @@
     "lint": "eslint",
     "test": "node --import tsx src/tests/run_tests.ts",
     "test:sources": "node --import tsx src/tests/audit_sources.ts",
+    "test:graph-kernel": "node --import tsx src/tests/graph_kernel_tests.ts",
+    "lint:graph-kernel": "eslint src/lib/graph-kernel src/tests/graph_kernel_tests.ts",
     "test:video-domain": "node --import tsx src/tests/video_domain_tests.ts",
     "test:video-media": "node --import tsx src/tests/video_media_tests.ts",
     "test:video-provider": "node --import tsx src/tests/video_provider_tests.ts",
