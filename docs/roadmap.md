@@ -2,14 +2,16 @@
 
 ## Active Authorization
 
-Current authorized activity: Phase 3 — Profile Anamnesis Vertical Slice.
+Current authorized activity: Phase 3 Operationalization Gate P3-OG-001.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
 Phase 2 is implemented on `codex/persistence-observability-phase-2`.
 
-Phase 3 is implemented on `codex/profile-anamnesis-phase-3` and is pending only
-its intentional final closure commit.
+Phase 3 is implemented and operationalized on
+`codex/profile-anamnesis-operationalization` from verified baseline
+`214aa095ae8fed5adc8b9b090d9d71fa304c9e25`. P3-OG-001 adds real PostgreSQL
+execution and remains within Phase 3.
 
 RCG-001 established `D:\Impulso` as canonical, preserved `D:\Impulso II` as a
 read-only donor snapshot, and separated Profile Anamnesis from the editorial
@@ -126,11 +128,20 @@ Additional completed boundaries:
 - typed application services and a minimal accessible text-first UI;
 - focused domain/workflow, restoration, security, migration, and UI-boundary
   validation.
+- environment-validated production PostgreSQL composition with the real `pg`
+  driver and no production memory fallback;
+- persistent Phase 2 events, checkpoints, ReviewTasks, idempotency, calls,
+  usage, and operational queries;
+- real PostgreSQL migration, JSONB, row-lock, optimistic-concurrency, exact
+  accounting, isolation, health, and A→B→C→D runtime-reconstruction evidence;
+- server-owned actor resolution with an explicit development demo and a
+  fail-closed production boundary.
 
 Explicitly excluded from Phase 3:
 
 - radial/editorial navigation and every Phase 4 workflow;
-- real model, database-driver, authentication, voice, or external integration.
+- real model, production authentication provider, voice, or external
+  integration.
 
 ## Phase 4 - Editorial Vertical Slice
 

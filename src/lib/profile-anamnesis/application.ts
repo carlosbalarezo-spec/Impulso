@@ -201,6 +201,7 @@ export class ProfileAnamnesisApplicationService {
       this.repository.listContradictions(scope, session.id),
       this.repository.getLatestDraft(scope, session.id),
     ]);
+    await this.workflow.prepareRun(scope, session.graphRunId);
     const graph = this.workflow.inspect(session.graphRunId);
     const pending = graph.pendingReviews[0];
     const coveredDimensions = new Set(hypotheses

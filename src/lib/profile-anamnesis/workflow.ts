@@ -28,10 +28,12 @@ import {
 } from './graph';
 import { createProfileAnamnesisNodeRegistry } from './handlers';
 import { hashSensitiveValue, parseInterviewEnvelope } from './validation';
+import type { ProfileAnamnesisOperationalPersistence } from './postgresOperationalStores';
 
 export interface ProfileAnamnesisWorkflowStores {
   events?: EventStore;
   checkpoints?: CheckpointStore;
+  operational?: ProfileAnamnesisOperationalPersistence;
 }
 
 export interface StartWorkflowInput {
@@ -77,6 +79,7 @@ export class ProfileAnamnesisWorkflow {
   private readonly graph = compileProfileAnamnesisGraph();
   private readonly eventStore: EventStore;
   private readonly checkpointStore: CheckpointStore;
+  private readonly operationalPersistence?: ProfileAnamnesisOperationalPersistence;
 
   constructor(
     private readonly repository: ProfileAnamnesisRepository,
@@ -85,16 +88,21 @@ export class ProfileAnamnesisWorkflow {
     private readonly now: () => string = () => new Date().toISOString(),
     stores: ProfileAnamnesisWorkflowStores = {},
   ) {
-    this.eventStore = stores.events ?? new InMemoryEventStore();
-    this.checkpointStore = stores.checkpoints ?? new InMemoryCheckpointStore();
+    this.operationalPersistence = stores.operational;
+    this.eventStore = stores.operational?.events ?? stores.events ?? new InMemoryEventStore();
+    this.checkpointStore = stores.operational?.checkpoints ?? stores.checkpoints ?? new InMemoryCheckpointStore();
   }
 
   async start(input: StartWorkflowInput): Promise<GraphRunSnapshot> {
     const existing = await this.repository.findActiveSession(input.scope);
     if (existing) {
-      if (existing.graphRunId === input.graphRunId) return this.inspect(input.graphRunId);
+      if (existing.graphRunId === input.graphRunId) {
+        await this.prepareRun(input.scope, input.graphRunId);
+        return this.inspect(input.graphRunId);
+      }
       throw new GraphKernelError('ACTIVE_SESSION_ALREADY_EXISTS', `Session ${existing.id} is already active`);
     }
+    await this.prepareRun(input.scope, input.graphRunId);
     const executor = this.createExecutor();
     const snapshot = await executor.start(
       {
@@ -124,11 +132,13 @@ export class ProfileAnamnesisWorkflow {
         now: this.now,
       },
     );
+    await this.commitRun(input.scope, snapshot);
     await this.synchronizeDomain(input.scope, snapshot);
     return snapshot;
   }
 
   async submitAnswer(input: SubmitAnswerWorkflowInput): Promise<GraphRunSnapshot> {
+    await this.prepareRun(input.scope, input.graphRunId);
     const envelope = parseInterviewEnvelope(input.answer);
     const session = await this.requireSession(input.scope, input.sessionId, input.graphRunId);
     if (session.pendingQuestionId !== envelope.questionId) {
@@ -159,11 +169,13 @@ export class ProfileAnamnesisWorkflow {
       },
       { id: (prefix) => this.ids.next(prefix), now: this.now },
     );
+    await this.commitRun(input.scope, snapshot);
     await this.synchronizeDomain(input.scope, snapshot);
     return snapshot;
   }
 
   async cancelAnamnesis(input: CancelAnamnesisWorkflowInput): Promise<GraphRunSnapshot> {
+    await this.prepareRun(input.scope, input.graphRunId);
     const session = await this.requireSession(input.scope, input.sessionId, input.graphRunId);
     const task = this.requirePendingTask(input.graphRunId, input.reviewTaskId, 'interview_answer_gate');
     if (task.requiredRole !== 'profile_owner' || session.userId !== input.scope.userId) {
@@ -180,6 +192,7 @@ export class ProfileAnamnesisWorkflow {
       },
       { id: (prefix) => this.ids.next(prefix), now: this.now },
     );
+    await this.commitRun(input.scope, snapshot);
     await this.synchronizeDomain(input.scope, snapshot);
     return snapshot;
   }
@@ -191,6 +204,7 @@ export class ProfileAnamnesisWorkflow {
     reviewTaskId: string;
     draftId: string;
   }): Promise<GraphRunSnapshot> {
+    await this.prepareRun(input.scope, input.graphRunId);
     const session = await this.requireSession(input.scope, input.sessionId, input.graphRunId);
     const draft = await this.repository.getDraft(input.scope, input.draftId);
     if (!draft || draft.id !== session.currentDraftId || draft.status !== 'draft') {
@@ -215,11 +229,13 @@ export class ProfileAnamnesisWorkflow {
       },
       { id: (prefix) => this.ids.next(prefix), now: this.now },
     );
+    await this.commitRun(input.scope, snapshot);
     await this.synchronizeDomain(input.scope, snapshot);
     return snapshot;
   }
 
   async resolveIdentityReview(input: ResolveIdentityReviewWorkflowInput): Promise<GraphRunSnapshot> {
+    await this.prepareRun(input.scope, input.graphRunId);
     const session = await this.requireSession(input.scope, input.sessionId, input.graphRunId);
     if (!input.scope.roles.includes('identity_reviewer')) {
       throw new GraphKernelError('REVIEW_ROLE_REQUIRED', 'identity_reviewer role is required');
@@ -257,6 +273,7 @@ export class ProfileAnamnesisWorkflow {
       },
       { id: (prefix) => this.ids.next(prefix), now: this.now },
     );
+    await this.commitRun(input.scope, snapshot);
     await this.synchronizeDomain(input.scope, snapshot);
     return snapshot;
   }
@@ -275,6 +292,10 @@ export class ProfileAnamnesisWorkflow {
     return this.checkpointStore.latest(graphRunId);
   }
 
+  async prepareRun(scope: ProfileScope, graphRunId: string): Promise<void> {
+    await this.operationalPersistence?.hydrateRun(scope.tenantId, scope.profileId, graphRunId);
+  }
+
   private createExecutor(): GraphExecutor {
     return new GraphExecutor(
       this.graph,
@@ -286,6 +307,15 @@ export class ProfileAnamnesisWorkflow {
       }),
       { events: this.eventStore, checkpoints: this.checkpointStore },
     );
+  }
+
+  private async commitRun(scope: ProfileScope, snapshot: GraphRunSnapshot): Promise<void> {
+    await this.operationalPersistence?.commitRun({
+      tenantId: scope.tenantId,
+      profileId: scope.profileId,
+      definition: this.graph.definition,
+      snapshot,
+    });
   }
 
   private requirePendingTask(graphRunId: string, taskId: string, gateId: string): ReviewTask {

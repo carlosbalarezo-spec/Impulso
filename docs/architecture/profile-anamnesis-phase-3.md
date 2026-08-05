@@ -3,8 +3,8 @@
 ## Recorded Baseline
 
 - Canonical repository: `D:\Impulso`.
-- Authorized branch: `codex/profile-anamnesis-phase-3`.
-- Baseline commit: `c85bb2e57f9bfe4d2435f197d9a793df38f231ef`.
+- Operationalization branch: `codex/profile-anamnesis-operationalization`.
+- Verified Phase 3 baseline commit: `214aa095ae8fed5adc8b9b090d9d71fa304c9e25`.
 - Protected pre-existing untracked artifacts: `data/media/`,
   `lanzar_impulso.bat`, and `public/`.
 - Donor repository `D:\Impulso II` is not an implementation dependency and is
@@ -81,8 +81,11 @@ flowchart TD
   WORKFLOW --> DOMAIN["ProfileAnamnesisRepository"]
   KERNEL --> PHASE2["Phase 2 events, checkpoints, reviews, idempotency, usage"]
   WORKFLOW --> CAP["Deterministic provider-neutral capabilities"]
-  DOMAIN --> PG["PostgreSQL adapter boundary and Phase 3 migration"]
-  PHASE2 --> PG2["Phase 2 PostgreSQL schema boundary"]
+  DOMAIN --> PG["Tenant-bound PostgreSQL JSONB store"]
+  PHASE2 --> PG2["PostgreSQL events, checkpoints, reviews, idempotency, calls, and usage"]
+  API --> ACTOR["Server-owned ActorResolver"]
+  PG --> HEALTH["Readiness, migration-state, and store health"]
+  PG2 --> QUERY["Typed operational query service"]
   DOMAIN --> TESTDB["Deterministic test-only file adapter"]
   PHASE2 --> TESTDB2["Phase 2 test-only LocalJson adapter"]
 ```
@@ -148,6 +151,43 @@ or suspends according to the versioned graph policy.
   concurrent writes. Domain repository invariants protect profile scope,
   active sessions, client answer IDs, turn order, draft revision, approval
   source, and one active identity.
+
+## P3-OG-001 Operational Composition
+
+The production composition now uses the real `pg` driver. A tenant-bound
+`PostgresProfileAnamnesisDocumentStore` persists the domain aggregate directly.
+Phase 2 graph events and checkpoints hydrate into bounded kernel-compatible
+stores when a run is addressed, and every new event, checkpoint, ReviewTask,
+idempotency side effect, model/tool call, and usage delta is flushed in one
+PostgreSQL transaction before the application command returns. Fresh runtime
+instances reconstruct only from PostgreSQL; the bounded stores are never a
+cross-process authority.
+
+Graph-run commits lock the run row and compare the revision observed during
+hydration. Event prefixes must match exactly, sequence constraints remain
+unique, ReviewTask resolution updates only a pending task, and checkpoint usage
+deltas are keyed by checkpoint. Financial cost is stored as integer micros in
+`numeric(30,0)` and read as text so JavaScript floating point is not accounting
+authority.
+
+`ProfileAnamnesisPostgresMigrator` applies the Phase 2, Phase 3, and P3-OG-001
+SQL files under an advisory transaction lock. The migration ledger stores
+SHA-256 checksums; production defaults to validation-only startup, while
+development and test may explicitly apply migrations. Repeated execution is
+idempotent and a missing or changed migration fails startup.
+
+`PROFILE_ANAMNESIS_MODE` separates development, test, and production.
+Production requires PostgreSQL and cannot select memory persistence. Memory is
+limited to test or an explicitly enabled development demo. Configuration is
+validated before a pool is created, PostgreSQL unavailability produces a safe
+recoverable failure, and `/api/profile-anamnesis/health` verifies database
+readiness, migration state, and both persistent store families.
+
+The HTTP boundary resolves an actor before composing tenant services. The
+development demo adapter is explicit. Until a production authentication
+provider is separately authorized, the production resolver fails closed with
+`AUTHENTICATED_ACTOR_REQUIRED`; no request body can provide tenant, user, role,
+profile status, or next-node authority.
 
 ## Privacy And Retention
 

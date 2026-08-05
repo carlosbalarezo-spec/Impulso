@@ -23,6 +23,10 @@ interface ErrorResponse {
 
 type BoundaryResponse = SuccessResponse | ErrorResponse;
 
+process.env.PROFILE_ANAMNESIS_MODE = 'development';
+process.env.PROFILE_ANAMNESIS_PERSISTENCE = 'memory';
+process.env.PROFILE_ANAMNESIS_DEVELOPMENT_DEMO = 'true';
+
 let commandSequence = 0;
 
 async function command(action: string, payload: Record<string, unknown> = {}) {

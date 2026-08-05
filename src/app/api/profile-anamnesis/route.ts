@@ -1,17 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { GraphKernelError, isJsonObject } from '@/lib/graph-kernel';
-import {
-  DEMO_OWNER,
-  DEMO_REVIEWER,
-  getProfileAnamnesisServerRuntime,
-} from '@/lib/profile-anamnesis/serverRuntime';
+import { createActorResolver } from '@/lib/profile-anamnesis/actorResolver';
+import { readProfileAnamnesisConfiguration } from '@/lib/profile-anamnesis/configuration';
+import { getProfileAnamnesisServerRuntime } from '@/lib/profile-anamnesis/serverRuntime';
+import type { ProfileAnamnesisApplicationService } from '@/lib/profile-anamnesis/application';
+import type { ActorScope } from '@/lib/profile-anamnesis/types';
 
 export const runtime = 'nodejs';
 
 export async function GET(request: NextRequest) {
   try {
+    const actor = await resolveActor(request, 'owner');
+    const { application } = await getProfileAnamnesisServerRuntime(actor);
     const profileId = request.nextUrl.searchParams.get('profileId');
-    return NextResponse.json(await responseState(profileId ?? undefined));
+    return NextResponse.json(await responseState(application, actor, profileId ?? undefined));
   } catch (error) {
     return errorResponse(error);
   }
@@ -23,30 +25,34 @@ export async function POST(request: NextRequest) {
     if (!isJsonObject(body) || typeof body.action !== 'string') {
       throw new GraphKernelError('INVALID_UI_COMMAND', 'A typed action is required');
     }
-    const { application } = await getProfileAnamnesisServerRuntime();
+    const actor = await resolveActor(
+      request,
+      body.action === 'resolve_identity_review' ? 'reviewer' : 'owner',
+    );
+    const { application } = await getProfileAnamnesisServerRuntime(actor);
     const commandId = commandIdOf(body);
     switch (body.action) {
       case 'create_profile': {
-        const profile = await application.createProfile(DEMO_OWNER, {
+        const profile = await application.createProfile(actor, {
           commandId,
           name: stringOf(body, 'name'),
         });
-        await application.selectProfile(DEMO_OWNER, { commandId: `${commandId}-select`, profileId: profile.id });
-        return NextResponse.json(await responseState(profile.id));
+        await application.selectProfile(actor, { commandId: `${commandId}-select`, profileId: profile.id });
+        return NextResponse.json(await responseState(application, actor, profile.id));
       }
       case 'select_profile': {
         const profileId = stringOf(body, 'profileId');
-        await application.selectProfile(DEMO_OWNER, { commandId, profileId });
-        return NextResponse.json(await responseState(profileId));
+        await application.selectProfile(actor, { commandId, profileId });
+        return NextResponse.json(await responseState(application, actor, profileId));
       }
       case 'start_anamnesis': {
         const profileId = stringOf(body, 'profileId');
-        await application.startAnamnesis(DEMO_OWNER, { commandId, profileId, locale: 'es' });
-        return NextResponse.json(await responseState(profileId));
+        await application.startAnamnesis(actor, { commandId, profileId, locale: 'es' });
+        return NextResponse.json(await responseState(application, actor, profileId));
       }
       case 'submit_answer': {
         const profileId = stringOf(body, 'profileId');
-        await application.submitInterviewAnswer(DEMO_OWNER, {
+        await application.submitInterviewAnswer(actor, {
           profileId,
           sessionId: stringOf(body, 'sessionId'),
           graphRunId: stringOf(body, 'graphRunId'),
@@ -58,11 +64,11 @@ export async function POST(request: NextRequest) {
             questionId: stringOf(body, 'questionId'),
           },
         });
-        return NextResponse.json(await responseState(profileId));
+        return NextResponse.json(await responseState(application, actor, profileId));
       }
       case 'cancel_anamnesis': {
         const profileId = stringOf(body, 'profileId');
-        await application.cancelAnamnesis(DEMO_OWNER, {
+        await application.cancelAnamnesis(actor, {
           commandId,
           profileId,
           sessionId: stringOf(body, 'sessionId'),
@@ -70,11 +76,11 @@ export async function POST(request: NextRequest) {
           reviewTaskId: stringOf(body, 'reviewTaskId'),
           reason: optionalStringOf(body, 'notes') ?? 'Cancelado por el propietario del perfil.',
         });
-        return NextResponse.json(await responseState(profileId));
+        return NextResponse.json(await responseState(application, actor, profileId));
       }
       case 'submit_identity_review': {
         const profileId = stringOf(body, 'profileId');
-        await application.submitIdentityForReview(DEMO_OWNER, {
+        await application.submitIdentityForReview(actor, {
           commandId,
           profileId,
           sessionId: stringOf(body, 'sessionId'),
@@ -82,11 +88,11 @@ export async function POST(request: NextRequest) {
           draftId: stringOf(body, 'draftId'),
           reviewTaskId: stringOf(body, 'reviewTaskId'),
         });
-        return NextResponse.json(await responseState(profileId));
+        return NextResponse.json(await responseState(application, actor, profileId));
       }
       case 'resolve_identity_review': {
         const profileId = stringOf(body, 'profileId');
-        await application.resolveIdentityReview(DEMO_REVIEWER, {
+        await application.resolveIdentityReview(actor, {
           commandId,
           profileId,
           sessionId: stringOf(body, 'sessionId'),
@@ -95,7 +101,7 @@ export async function POST(request: NextRequest) {
           action: stringOf(body, 'reviewAction'),
           notes: optionalStringOf(body, 'notes'),
         });
-        return NextResponse.json(await responseState(profileId));
+        return NextResponse.json(await responseState(application, actor, profileId));
       }
       default:
         throw new GraphKernelError('UI_COMMAND_NOT_ALLOWED', `Action ${body.action} is not allowed`);
@@ -105,17 +111,25 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function responseState(profileId?: string) {
-  const { application } = await getProfileAnamnesisServerRuntime();
-  const profiles = await application.listProfiles(DEMO_OWNER);
+async function responseState(
+  application: ProfileAnamnesisApplicationService,
+  actor: ActorScope,
+  profileId?: string,
+) {
+  const profiles = await application.listProfiles(actor);
   const selectedId = profileId ?? profiles.find((profile) => profile.selected)?.id;
   const projection = selectedId
-    ? await application.retrieveCurrentInterviewState(DEMO_OWNER, selectedId)
+    ? await application.retrieveCurrentInterviewState(actor, selectedId)
     : undefined;
   const versions = selectedId
-    ? await application.listProfileIdentityVersions(DEMO_OWNER, selectedId)
+    ? await application.listProfileIdentityVersions(actor, selectedId)
     : [];
   return { ok: true, profiles, projection, versions };
+}
+
+async function resolveActor(request: NextRequest, purpose: 'owner' | 'reviewer'): Promise<ActorScope> {
+  const configuration = readProfileAnamnesisConfiguration();
+  return createActorResolver(configuration).resolve(request, purpose);
 }
 
 function commandIdOf(body: Record<string, unknown>): string {
@@ -145,8 +159,13 @@ function errorResponse(error: unknown) {
   const kernelError = error instanceof GraphKernelError
     ? error
     : new GraphKernelError('PROFILE_ANAMNESIS_REQUEST_FAILED', 'The request could not be completed');
+  const status = kernelError.code === 'AUTHENTICATED_ACTOR_REQUIRED'
+    ? 401
+    : kernelError.code.includes('DATABASE') || kernelError.code.includes('MIGRATION')
+      ? 503
+      : kernelError.recoverable ? 409 : 400;
   return NextResponse.json(
     { ok: false, error: { code: kernelError.code, message: kernelError.message } },
-    { status: kernelError.recoverable ? 409 : 400 },
+    { status },
   );
 }
