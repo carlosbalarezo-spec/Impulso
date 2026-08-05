@@ -21,8 +21,23 @@ const DEVELOPMENT_REVIEWER: ActorScope = {
   roles: ['identity_reviewer'],
 };
 
+const ALPHA_OWNER: ActorScope = {
+  tenantId: 'tenant-alpha-0-1-local',
+  userId: 'profile-owner-alpha-local',
+  roles: ['profile_owner'],
+};
+
+const ALPHA_REVIEWER: ActorScope = {
+  tenantId: ALPHA_OWNER.tenantId,
+  userId: 'identity-reviewer-alpha-local',
+  roles: ['identity_reviewer'],
+};
+
 export class DevelopmentDemoActorResolver implements ActorResolver {
+  constructor(private readonly alphaLocalDemo = false) {}
+
   async resolve(_request: NextRequest, purpose: ActorPurpose): Promise<ActorScope> {
+    if (this.alphaLocalDemo) return purpose === 'reviewer' ? ALPHA_REVIEWER : ALPHA_OWNER;
     return purpose === 'reviewer' ? DEVELOPMENT_REVIEWER : DEVELOPMENT_OWNER;
   }
 }
@@ -38,10 +53,12 @@ export class FailClosedActorResolver implements ActorResolver {
 
 export function createActorResolver(configuration: ProfileAnamnesisConfiguration): ActorResolver {
   if (configuration.mode === 'development' && configuration.developmentDemoActor) {
-    return new DevelopmentDemoActorResolver();
+    return new DevelopmentDemoActorResolver(configuration.alphaLocalDemo);
   }
   return new FailClosedActorResolver();
 }
 
 export const DEMO_OWNER = DEVELOPMENT_OWNER;
 export const DEMO_REVIEWER = DEVELOPMENT_REVIEWER;
+export const ALPHA_DEMO_OWNER = ALPHA_OWNER;
+export const ALPHA_DEMO_REVIEWER = ALPHA_REVIEWER;

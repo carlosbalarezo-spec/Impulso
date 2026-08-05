@@ -55,6 +55,7 @@ const configuration: ProfileAnamnesisConfiguration = {
   databaseStatementTimeoutMs: 5_000,
   migrationMode: 'apply',
   developmentDemoActor: false,
+  alphaLocalDemo: false,
 };
 
 const passed: string[] = [];

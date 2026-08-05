@@ -54,5 +54,8 @@ data/video-projects.json
 # allow safe env template
 !.env.example
 
+# generated local Alpha 0.1 credentials, process state, and logs
+/.alpha/
+
 # common build outputs
 dist/

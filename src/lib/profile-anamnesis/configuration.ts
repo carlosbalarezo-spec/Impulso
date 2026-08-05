@@ -11,6 +11,7 @@ export interface ProfileAnamnesisConfiguration {
   databaseStatementTimeoutMs: number;
   migrationMode: ProfileAnamnesisMigrationMode;
   developmentDemoActor: boolean;
+  alphaLocalDemo: boolean;
 }
 
 export type ProfileAnamnesisEnvironment = Readonly<Record<string, string | undefined>>;
@@ -23,6 +24,11 @@ export function readProfileAnamnesisConfiguration(
     environment.PROFILE_ANAMNESIS_DEVELOPMENT_DEMO,
     false,
     'PROFILE_ANAMNESIS_DEVELOPMENT_DEMO',
+  );
+  const alphaLocalDemo = parseBoolean(
+    environment.PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO,
+    false,
+    'PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO',
   );
   const requestedPersistence = environment.PROFILE_ANAMNESIS_PERSISTENCE;
   const persistence = requestedPersistence === undefined
@@ -46,6 +52,15 @@ export function readProfileAnamnesisConfiguration(
   if (mode !== 'development' && developmentDemoActor) {
     throw configurationError('The demo actor adapter is available only in development mode');
   }
+  if (alphaLocalDemo && mode !== 'development') {
+    throw configurationError('Alpha 0.1 local demo is available only in development mode');
+  }
+  if (alphaLocalDemo && !developmentDemoActor) {
+    throw configurationError('Alpha 0.1 local demo requires the server-owned development demo actor');
+  }
+  if (alphaLocalDemo && persistence !== 'postgres') {
+    throw configurationError('Alpha 0.1 local demo requires PostgreSQL persistence and never falls back to memory');
+  }
 
   return {
     mode,
@@ -63,6 +78,7 @@ export function readProfileAnamnesisConfiguration(
     ),
     migrationMode,
     developmentDemoActor,
+    alphaLocalDemo,
   };
 }
 

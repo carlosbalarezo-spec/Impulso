@@ -1,5 +1,15 @@
 # IMPULSO
 
+## Alpha 0.1 local Profile Anamnesis pilot
+
+With Docker Desktop running and the approved `postgres:17-alpine` image available locally:
+
+```powershell
+npm.cmd run alpha:start
+```
+
+Open `http://127.0.0.1:3101`. Stop safely with `npm.cmd run alpha:stop`; PostgreSQL data is preserved. See [the Alpha test guide](docs/alpha/alpha-0.1-identity-test-guide.md) for prerequisites, the complete human protocol, smoke testing, limitations, and the confirmation-gated reset command.
+
 IMPULSO is being refounded as a production-grade agentic platform whose primary
 architectural unit is a typed, stateful, observable execution graph. Agents are
 constrained workers assigned to graph nodes; the graph owns control flow, state,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type {
   CurrentInterviewProjection,
   IdentityField,
@@ -11,9 +11,17 @@ import type {
 
 interface UiState {
   ok: true;
+  environment?: BrowserEnvironment;
   profiles: ProfileSummaryProjection[];
   projection?: CurrentInterviewProjection;
   versions: IdentityVersionRecord[];
+}
+
+interface BrowserEnvironment {
+  label: string;
+  persistence: 'memory' | 'postgres';
+  interviewEngine: 'deterministic';
+  serverOwnedActor: boolean;
 }
 
 interface UiError {
@@ -45,32 +53,55 @@ const IDENTITY_FIELDS: Array<{ key: keyof IdentityPackage; label: string }> = [
 ];
 
 export default function ProfileAnamnesisClient() {
-  const [state, setState] = useState<UiState>({ ok: true, profiles: [], versions: [] });
+  const [state, setState] = useState<UiState>({
+    ok: true,
+    profiles: [],
+    versions: [],
+  });
   const [profileName, setProfileName] = useState('');
   const [answer, setAnswer] = useState('');
   const [reviewNotes, setReviewNotes] = useState('');
   const [busy, setBusy] = useState(true);
-  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string }>();
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string; diagnostic?: string }>();
   const commandCounter = useRef(0);
   const commandNamespace = useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
-  useEffect(() => {
-    let active = true;
-    void fetch('/api/profile-anamnesis', { cache: 'no-store' })
-      .then((response) => response.json() as Promise<ApiResult>)
-      .then((result) => {
-        if (!active) return;
-        if (result.ok) setState(result);
-        else setMessage({ kind: 'error', text: `${result.error.message} (${result.error.code})` });
-      })
-      .catch(() => {
-        if (active) setMessage({ kind: 'error', text: 'No se pudo conectar con el servicio de Anamnesis.' });
-      })
-      .finally(() => {
-        if (active) setBusy(false);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const response = await fetch('/api/profile-anamnesis', { cache: 'no-store', signal });
+      const result = await response.json() as ApiResult;
+      if (result.ok) setState(result);
+      else setMessage({
+        kind: 'error',
+        text: userErrorMessage(result.error.code),
+        diagnostic: `${result.error.code}: ${result.error.message}`,
       });
-    return () => { active = false; };
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setMessage({
+        kind: 'error',
+        text: 'No se pudo conectar con el servicio local de Anamnesis. Verifica el estado de Alpha 0.1.',
+        diagnostic: 'NETWORK_OR_SERVICE_UNAVAILABLE',
+      });
+    } finally {
+      if (!signal?.aborted) {
+        setBusy(false);
+        setInitialLoading(false);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => void load(controller.signal), 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [load]);
 
   const projection = state.projection;
   const pending = projection?.pendingReview;
@@ -91,10 +122,10 @@ export default function ProfileAnamnesisClient() {
         }),
       });
       const accepted = await receive(response);
-      if (accepted) setMessage({ kind: 'success', text: successMessage(action) });
+      if (accepted) setMessage({ kind: 'success', text: successMessage(action, payload) });
       return accepted;
     } catch {
-      setMessage({ kind: 'error', text: 'La operación no pudo completarse.' });
+      setMessage({ kind: 'error', text: 'La operación no pudo completarse.', diagnostic: 'REQUEST_FAILED' });
       return false;
     } finally {
       setBusy(false);
@@ -104,7 +135,11 @@ export default function ProfileAnamnesisClient() {
   async function receive(response: Response): Promise<boolean> {
     const result = await response.json() as ApiResult;
     if (!result.ok) {
-      setMessage({ kind: 'error', text: `${result.error.message} (${result.error.code})` });
+      setMessage({
+        kind: 'error',
+        text: userErrorMessage(result.error.code),
+        diagnostic: `${result.error.code}: ${result.error.message}`,
+      });
       return false;
     }
     setState(result);
@@ -149,9 +184,14 @@ export default function ProfileAnamnesisClient() {
           <p className="eyebrow">IMPULSO · Identidad antes que contenido</p>
           <h1>Profile Anamnesis</h1>
         </div>
-        <div className="environment-note" aria-label="Entorno de demostración">
+        <div className="environment-note" aria-label="Entorno Alpha local">
           <span aria-hidden="true" />
-          Vista local · autenticación diferida
+          <div>
+            <strong>{state.environment?.label ?? 'Verificando entorno local'}</strong>
+            <small>{state.environment
+              ? `${persistenceLabel(state.environment.persistence)} · motor determinista`
+              : 'Comprobando persistencia…'}</small>
+          </div>
         </div>
       </header>
 
@@ -198,15 +238,23 @@ export default function ProfileAnamnesisClient() {
               ))}
             </ul>
           </nav>
-          <p className="rail-note">Cambiar de perfil vuelve a consultar todo el contexto bajo su tenant y profileId.</p>
+          <p className="rail-note">Cambiar de perfil vuelve a consultar únicamente el contexto aislado de ese perfil.</p>
         </aside>
 
         <section id="workspace" className="workspace" aria-busy={busy}>
           <div className="sr-status" role="status" aria-live="polite">
             {busy ? 'Procesando…' : message?.kind === 'success' ? message.text : ''}
           </div>
-          {message && <div className={`notice ${message.kind}`} role={message.kind === 'error' ? 'alert' : undefined}>{message.text}</div>}
-          {!projection ? (
+          {message && (
+            <div className={`notice ${message.kind}`} role={message.kind === 'error' ? 'alert' : undefined}>
+              <span>{message.text}</span>
+              {message.kind === 'error' && <button className="button-secondary notice-action" disabled={busy} onClick={() => void load()}>Reintentar conexión</button>}
+              {message.diagnostic && <details className="notice-diagnostic"><summary>Detalle diagnóstico</summary><code>{message.diagnostic}</code></details>}
+            </div>
+          )}
+          {initialLoading ? (
+            <LoadingWorkspace />
+          ) : !projection ? (
             <EmptyWorkspace />
           ) : (
             <>
@@ -218,13 +266,15 @@ export default function ProfileAnamnesisClient() {
                 </div>
                 <div className="hero-status">
                   <span className={`status-pill status-${projection.profile.status}`}>{statusLabel(projection.profile.status)}</span>
-                  {projection.graph && <small>Graph run · {projection.graph.status}</small>}
+                  <small>Persistencia: {persistenceLabel(state.environment?.persistence)}</small>
+                  <small>Entrevista: {projection.session ? sessionStatusLabel(projection.session.status) : 'sin sesión activa'}</small>
+                  {projection.pendingQuestion && <a className="button-link" href="#current-interview">Continuar entrevista</a>}
                 </div>
               </section>
 
               <section className="progress-card" aria-labelledby="progress-heading">
                 <div>
-                  <p className="eyebrow">Progreso adaptativo</p>
+                  <p className="eyebrow">Progreso del flujo determinista</p>
                   <h3 id="progress-heading">Cobertura de identidad</h3>
                 </div>
                 <strong>{projection.progress.coveredDimensions} / {projection.progress.totalDimensions}</strong>
@@ -233,7 +283,7 @@ export default function ProfileAnamnesisClient() {
                   max={projection.progress.totalDimensions}
                   value={projection.progress.coveredDimensions}
                 />
-                <p>No es un cuestionario fijo: la siguiente pregunta depende de evidencia, brechas y contradicciones.</p>
+                <p>No es un cuestionario fijo: reglas deterministas eligen la siguiente pregunta según evidencia, brechas y contradicciones.</p>
               </section>
 
               {!session && !projection.approvedIdentity && (
@@ -248,7 +298,7 @@ export default function ProfileAnamnesisClient() {
               )}
 
               {projection.pendingQuestion && session && pending?.gateId === 'interview_answer_gate' && (
-                <section className="primary-card question-card" aria-labelledby="question-heading">
+                <section id="current-interview" className="primary-card question-card" aria-labelledby="question-heading">
                   <p className="artifact-label user">Entrada del usuario</p>
                   <h3 id="question-heading">{projection.pendingQuestion.text}</h3>
                   <p className="question-rationale">{projection.pendingQuestion.rationale}</p>
@@ -314,7 +364,7 @@ export default function ProfileAnamnesisClient() {
                 <section className="review-card" aria-labelledby="review-heading">
                   <p className="artifact-label review">Tarea de revisión durable</p>
                   <h3 id="review-heading">Decisión humana requerida</h3>
-                  <p>La identidad no se activa desde la interfaz. Esta acción resuelve la ReviewTask y reanuda el grafo exactamente una vez.</p>
+                  <p>Cada acción registra una decisión de revisión durable y reanuda el flujo exactamente una vez.</p>
                   <label htmlFor="review-notes">Notas del revisor</label>
                   <textarea id="review-notes" rows={4} maxLength={4000} value={reviewNotes} onChange={(event) => setReviewNotes(event.target.value)} />
                   <div className="button-row">
@@ -332,7 +382,7 @@ export default function ProfileAnamnesisClient() {
                   identity={projection.approvedIdentity.identity}
                   kind="approved"
                 >
-                  <p className="provenance">Aprobada por {projection.approvedIdentity.approval.reviewerId} ({projection.approvedIdentity.approval.reviewerRole}) · {formatDate(projection.approvedIdentity.approval.approvedAt)}</p>
+                  <p className="provenance">Aprobación humana registrada de forma durable · {formatDate(projection.approvedIdentity.approval.approvedAt)}</p>
                   <p className="future-note">Perfil elegible. El espacio editorial corresponde a una fase futura y no está disponible aquí.</p>
                 </IdentityCard>
               )}
@@ -343,11 +393,30 @@ export default function ProfileAnamnesisClient() {
                   <ul>{state.versions.map((version) => <li key={version.id}>Versión {version.version} · {version.lifecycle} · {formatDate(version.createdAt)}</li>)}</ul>
                 </section>
               )}
+
+              <details className="diagnostic-card">
+                <summary>Diagnóstico local</summary>
+                <dl>
+                  <div><dt>Perfil</dt><dd><code>{projection.profile.id}</code></dd></div>
+                  {projection.session && <div><dt>Sesión</dt><dd><code>{projection.session.id}</code></dd></div>}
+                  {projection.graph && <div><dt>Ejecución</dt><dd><code>{projection.graph.graphRunId}</code></dd></div>}
+                </dl>
+              </details>
             </>
           )}
         </section>
       </div>
     </main>
+  );
+}
+
+function LoadingWorkspace() {
+  return (
+    <section className="empty-workspace" role="status" aria-live="polite">
+      <p className="eyebrow">Preparando Alpha 0.1</p>
+      <h2>Verificando PostgreSQL y progreso guardado…</h2>
+      <p>La aplicación no mostrará una sesión hasta confirmar la persistencia durable.</p>
+    </section>
   );
 }
 
@@ -446,7 +515,7 @@ function statusLabel(status: string): string {
   return labels[status] ?? humanize(status);
 }
 
-function successMessage(action: string): string {
+function successMessage(action: string, payload: Record<string, unknown>): string {
   const messages: Record<string, string> = {
     create_profile: 'Perfil creado y seleccionado.',
     select_profile: 'Contexto de perfil actualizado.',
@@ -454,9 +523,38 @@ function successMessage(action: string): string {
     submit_answer: 'Respuesta preservada; el grafo avanzó.',
     cancel_anamnesis: 'Entrevista cancelada de forma durable.',
     submit_identity_review: 'Borrador enviado a revisión.',
-    resolve_identity_review: 'Decisión de revisión registrada.',
+    resolve_identity_review: payload.reviewAction === 'approve'
+      ? 'Identidad aprobada y preservada de forma durable. Puedes reiniciar Alpha 0.1 para comprobarla.'
+      : 'Decisión de revisión registrada de forma durable.',
   };
   return messages[action] ?? 'Operación completada.';
+}
+
+function sessionStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    active: 'en curso',
+    draft_ready: 'borrador listo',
+    awaiting_identity_review: 'esperando revisión',
+    revision_requested: 'revisión solicitada',
+    completed: 'completada',
+    rejected: 'rechazada',
+    cancelled: 'cancelada',
+    failed: 'requiere atención',
+  };
+  return labels[status] ?? humanize(status);
+}
+
+function userErrorMessage(code: string): string {
+  if (code.includes('DATABASE')) return 'PostgreSQL local no está disponible. Ejecuta el comando de estado y revisa Docker Desktop.';
+  if (code.includes('MIGRATION')) return 'La base Alpha no coincide con las migraciones esperadas. Revisa el estado antes de continuar.';
+  if (code === 'AUTHENTICATED_ACTOR_REQUIRED') return 'El actor local de Alpha 0.1 no está configurado en el servidor.';
+  return 'La solicitud no pudo completarse sin riesgo. Tu progreso anterior permanece guardado.';
+}
+
+function persistenceLabel(persistence: BrowserEnvironment['persistence'] | undefined): string {
+  if (persistence === 'postgres') return 'PostgreSQL durable';
+  if (persistence === 'memory') return 'Memoria temporal';
+  return 'en verificación';
 }
 
 function humanize(value: string): string {

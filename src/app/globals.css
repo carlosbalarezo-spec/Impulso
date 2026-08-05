@@ -96,6 +96,9 @@ h4 { margin: 0; font-size: 0.88rem; }
 
 .environment-note { display: flex; align-items: center; gap: 0.55rem; color: var(--muted); font-size: 0.78rem; }
 .environment-note span { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+.environment-note div { display: grid; gap: 0.1rem; }
+.environment-note strong { color: var(--amber); }
+.environment-note small { color: var(--muted); }
 
 .shell-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: calc(100vh - 96px); }
 
@@ -146,10 +149,15 @@ h4 { margin: 0; font-size: 0.88rem; }
 .button-row { display: flex; flex-wrap: wrap; gap: 0.65rem; }
 .button-secondary { border-color: var(--border-strong); background: transparent; color: var(--text); }
 .button-danger { border-color: var(--red); background: transparent; color: var(--red); }
+.button-link { display: inline-flex; min-height: 44px; align-items: center; border: 1px solid var(--accent); border-radius: 8px; padding: 0.55rem 0.8rem; color: var(--accent); font-weight: 750; text-decoration: none; }
 
 .notice { margin-bottom: 1rem; border: 1px solid; border-radius: 8px; padding: 0.75rem 1rem; }
 .notice.success { border-color: var(--green); color: var(--green); background: rgba(145, 228, 183, 0.07); }
 .notice.error { border-color: var(--red); color: var(--red); background: rgba(255, 144, 136, 0.07); }
+.notice > span { display: block; }
+.notice-action { margin-top: 0.75rem; color: var(--text); }
+.notice-diagnostic { margin-top: 0.75rem; color: var(--muted); }
+.notice-diagnostic code { display: block; margin-top: 0.35rem; overflow-wrap: anywhere; }
 .sr-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 
 .history-card summary { cursor: pointer; color: var(--blue); font-weight: 750; }
@@ -185,6 +193,12 @@ h4 { margin: 0; font-size: 0.88rem; }
 .identity-actions { margin-top: 1rem; }
 .provenance, .future-note { margin-bottom: 0.5rem; color: var(--muted); font-size: 0.8rem; }
 .future-note { border-left: 3px solid var(--accent); padding-left: 0.75rem; }
+.diagnostic-card { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem; color: var(--muted); font-size: 0.78rem; }
+.diagnostic-card summary { cursor: pointer; }
+.diagnostic-card dl { display: grid; gap: 0.5rem; }
+.diagnostic-card dl div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 0.5rem; }
+.diagnostic-card dt { font-weight: 750; }
+.diagnostic-card dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
   .shell-grid { grid-template-columns: 1fr; }
@@ -195,7 +209,7 @@ h4 { margin: 0; font-size: 0.88rem; }
 
 @media (max-width: 620px) {
   .topbar, .workspace-hero { align-items: flex-start; flex-direction: column; }
-  .environment-note { display: none; }
+  .environment-note { width: 100%; }
   .shell-grid { min-height: calc(100vh - 96px); }
   .workspace { padding: 1rem; }
   .hero-status { align-items: flex-start; }

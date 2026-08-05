@@ -23,7 +23,15 @@ export async function GET() {
     }
     database = createPostgresProvider(configuration);
     const health = await checkProfileAnamnesisPostgresHealth(database);
-    return NextResponse.json(health, { status: health.ok ? 200 : 503 });
+    return NextResponse.json({
+      ...health,
+      environment: {
+        label: configuration.alphaLocalDemo ? 'Alpha 0.1 local demo' : 'Development demo',
+        persistence: configuration.persistence,
+        interviewEngine: 'deterministic',
+        serverOwnedActor: configuration.developmentDemoActor,
+      },
+    }, { status: health.ok ? 200 : 503 });
   } catch (error) {
     const code = error instanceof GraphKernelError
       ? error.code

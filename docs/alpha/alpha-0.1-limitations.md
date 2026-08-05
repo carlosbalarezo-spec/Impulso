@@ -1,0 +1,35 @@
+# Alpha 0.1 Identity limitations
+
+Alpha 0.1 operationalizes the existing Phase 3 Profile Anamnesis implementation for a local human pilot. It intentionally does not introduce Phase 4 capabilities.
+
+## What this Alpha can test
+
+- The complete Profile Anamnesis workflow in a browser.
+- Clear orientation, saved-progress cues, interview status, resume behavior, and review actions.
+- Real PostgreSQL persistence across application and container stop/start.
+- Isolation between profiles and between the fixed local Alpha tenant and smoke-test tenants.
+- Explicit separation of user answers, deterministic system hypotheses, contradictions, unresolved items, drafts, and approved identity facts.
+- Human revision and approval through durable review tasks.
+- Immutable approved identity versions and their restoration after restart.
+- Operational setup, health reporting, migration validation, safe stop, and confirmation-gated reset.
+
+## What this Alpha does not validate
+
+- Real adaptive interview intelligence. Questions and interpretations are produced by deterministic Phase 3 capabilities.
+- Real identity-writing quality or the behavior of any model provider.
+- Production authentication or authorization. Alpha uses fixed server-owned local owner and reviewer actors; request bodies cannot choose identity.
+- Public deployment, remote access, TLS, multi-device use, or production operations.
+- Editorial workflows, radial navigation, publishing, video, analytics, or learning.
+- External model, TTS, video, or other provider credentials.
+
+## Operational boundaries
+
+- Windows local workflow only.
+- Web: `127.0.0.1:3101`; PostgreSQL: `127.0.0.1:55432`.
+- One dedicated database named `impulso_alpha_01` in one ownership-labeled Alpha container and volume.
+- Existing user databases and the P3-OG integration-test schemas are not used.
+- Docker Desktop and a locally available approved `postgres:17-alpine` image are prerequisites. Their absence is reported, not fixed automatically.
+- `alpha:stop` preserves data. Only `npm.cmd run alpha:reset -- --confirm` deletes the isolated Alpha volume.
+- The generated `.alpha\alpha.env` file is local, ignored, and must not be shared.
+
+Passing this Alpha is evidence about workflow, usability, persistence, isolation, review, and versioning only. It is not evidence that Phase 4 is ready or authorized.
