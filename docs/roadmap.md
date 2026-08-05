@@ -2,13 +2,20 @@
 
 ## Active Authorization
 
-Current authorized phase: Phase 2 - Persistence And Operational Visibility.
+Current authorized activity: Repository Convergence Gate RCG-001 between Phase 2
+and Phase 3.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
 Phase 2 is implemented on `codex/persistence-observability-phase-2`.
 
 Phase 3 has not begun and requires explicit user authorization.
+
+RCG-001 is documentation and migration-control work only. It establishes
+`D:\Impulso` as canonical, records `D:\Impulso II` as a read-only donor
+snapshot, assigns component dispositions, separates Profile Anamnesis from the
+editorial radial cycle, and defines the Phase 3 entry contract. It does not
+authorize source migration or product implementation.
 
 ## Phase 0 - Discovery And Architecture
 
