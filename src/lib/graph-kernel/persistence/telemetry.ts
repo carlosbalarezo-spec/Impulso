@@ -3,7 +3,23 @@ import type { ExecutionEvent, JsonObject, JsonValue } from '../types';
 import { cloneJson, isJsonObject } from '../validation';
 import type { StructuredLogRecord, TraceSpanRecord } from './types';
 
-const SENSITIVE_KEYS = new Set(['apiKey', 'authorization', 'input', 'output', 'password', 'secret', 'state', 'token']);
+const SENSITIVE_KEYS = new Set([
+  'answer',
+  'apiKey',
+  'authorization',
+  'content',
+  'excerpt',
+  'input',
+  'notes',
+  'output',
+  'password',
+  'prompt',
+  'response',
+  'secret',
+  'state',
+  'text',
+  'token',
+]);
 
 export class InMemoryStructuredLogger {
   private readonly records: StructuredLogRecord[] = [];

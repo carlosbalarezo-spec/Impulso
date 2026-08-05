@@ -54,6 +54,8 @@ interface MutableRun {
   id: (prefix: string) => string;
   maxSteps: number;
   steps: number;
+  executionCountByNodeId: Map<string, number>;
+  consumedReviewTaskIds: Set<string>;
 }
 
 interface BranchArrival {
@@ -112,10 +114,16 @@ export class GraphExecutor {
       id: options.id ?? defaultId,
       maxSteps: options.maxSteps ?? 500,
       steps: 0,
+      executionCountByNodeId: new Map(),
+      consumedReviewTaskIds: new Set(),
     };
     this.activeRuns.set(graphRunId, run);
 
-    this.appendEvent(run, 'graph_run_created', { input });
+    this.appendEvent(run, 'graph_run_created', {
+      input,
+      tenantId: options.tenantId,
+      profileId: options.profileId,
+    });
     this.appendEvent(run, 'graph_run_started', { entryNodeId: this.graph.definition.entryNodeId });
     for (const decision of this.graph.policyDecisions) {
       this.appendEvent(run, 'policy_decision', {
@@ -161,24 +169,29 @@ export class GraphExecutor {
       throw new GraphKernelError('REVIEW_ROLE_REQUIRED', `Review task ${taskId} requires role ${task.requiredRole}`);
     }
 
+    const reviewNode = this.requireNode(task.nodeId);
+    const resumesAfterDecision = reviewNode.resumeOnActions?.includes(decision.action) ?? false;
     const fullDecision: ReviewDecision = {
       ...decision,
       taskId,
       nodeId: task.nodeId,
+      executionOrdinal: task.executionOrdinal,
       payload: decision.payload ? cloneJson(decision.payload) : undefined,
     };
     const resolvedTask: ReviewTask = {
       ...task,
-      status: reviewStatusFromAction(decision.action),
+      status: decision.action === 'request_revision' && resumesAfterDecision
+        ? 'revision_resolved'
+        : reviewStatusFromAction(decision.action),
       resolvedAt: run.now(),
     };
     run.pendingReviews.delete(taskId);
     this.appendEvent(run, 'review_task_resolved', {
       task: taskToPayload(resolvedTask),
       decision: reviewDecisionToPayload(fullDecision),
-    }, task.nodeId);
+    }, task.nodeId, undefined, task.nodeRunId);
 
-    if (decision.action === 'request_revision') {
+    if (decision.action === 'request_revision' && !resumesAfterDecision) {
       run.pendingReviews.set(taskId, { ...resolvedTask, status: 'revision_requested' });
       run.status = 'suspended';
       this.appendEvent(run, 'graph_run_suspended', { reason: 'review_revision_requested', taskId }, task.nodeId);
@@ -369,8 +382,17 @@ export class GraphExecutor {
     node: NodeDefinition,
     input: JsonValue,
   ): Promise<JsonValue> {
-    if (run.completedNodeIds.has(node.id) && node.kind !== 'human_review') {
+    if (run.completedNodeIds.has(node.id) && !node.repeatable) {
       return cloneJson(run.outputByNodeId.get(node.id) ?? input);
+    }
+
+    const existingReviewDecision = node.kind === 'human_review'
+      ? run.reviewDecisions.get(node.id)
+      : undefined;
+    const resumesReviewExecution = existingReviewDecision !== undefined &&
+      !run.consumedReviewTaskIds.has(existingReviewDecision.taskId);
+    if (!resumesReviewExecution) {
+      run.executionCountByNodeId.set(node.id, (run.executionCountByNodeId.get(node.id) ?? 0) + 1);
     }
 
     if (node.inputSchema) assertKernelValue(node.inputSchema, input, `node ${node.id} input`);
@@ -406,6 +428,10 @@ export class GraphExecutor {
           message: kernelError.message,
           recoverable: kernelError.recoverable,
         }, node.id, attempt);
+        if (run.status !== 'running') {
+          this.saveCheckpoint(run);
+          return input;
+        }
         if (canRetry) {
           const delayMs = retryDelayMs(retryPolicy, attempt);
           this.appendEvent(run, 'node_retry_scheduled', {
@@ -440,10 +466,6 @@ export class GraphExecutor {
             reason: 'node_failure',
             code: kernelError.code,
           }, node.id);
-          this.saveCheckpoint(run);
-          return input;
-        }
-        if (run.status === 'suspended') {
           this.saveCheckpoint(run);
           return input;
         }
@@ -494,24 +516,34 @@ export class GraphExecutor {
     input: JsonValue,
   ): NodeExecutionResult {
     const existingDecision = run.reviewDecisions.get(node.id);
-    if (existingDecision) {
+    if (existingDecision && !run.consumedReviewTaskIds.has(existingDecision.taskId)) {
+      run.consumedReviewTaskIds.add(existingDecision.taskId);
       return { output: reviewDecisionInput(existingDecision) };
     }
+
+    if (existingDecision) run.reviewDecisions.delete(node.id);
 
     const handler = this.handlers.resolve(node);
     if (handler) {
       throw new GraphKernelError('HUMAN_REVIEW_HANDLER_UNSUPPORTED', 'Human review nodes use declarative review tasks');
     }
 
+    const payload = inputToPayload(input);
+    const configuredActions = node.reviewActions ?? ['approve', 'reject', 'request_revision', 'cancel'];
+    const availableActions = reviewActionsFromInput(payload, configuredActions);
+    const requiredRole = reviewRoleFromInput(payload, node.requiredReviewRole, node.allowedReviewRoles);
+    const executionOrdinal = run.executionCountByNodeId.get(node.id) ?? 1;
     const task: ReviewTask = {
       id: run.id('review'),
       graphRunId: run.graphRunId,
       nodeId: node.id,
-      gateId: node.reviewGateId ?? node.id,
+      nodeRunId: this.nodeRunId(run, node.id, 1),
+      executionOrdinal,
+      gateId: reviewGateFromInput(payload, node.reviewGateId ?? node.id),
       status: 'pending',
-      availableActions: ['approve', 'reject', 'request_revision', 'cancel'],
-      requiredRole: node.requiredReviewRole,
-      payload: inputToPayload(input),
+      availableActions,
+      requiredRole,
+      payload,
       createdAt: run.now(),
     };
     run.pendingReviews.set(task.id, task);
@@ -597,6 +629,11 @@ export class GraphExecutor {
       this.appendEvent(run, 'graph_run_suspended', { reason: 'budget_exceeded', dimension }, node.id);
       throw new GraphKernelError('BUDGET_EXCEEDED', `${dimension} budget exceeded`, false);
     }
+    run.status = 'failed';
+    this.appendEvent(run, 'graph_run_failed', {
+      code: 'BUDGET_EXCEEDED',
+      message: `${dimension} budget exceeded`,
+    }, node.id);
     throw new GraphKernelError('BUDGET_EXCEEDED', `${dimension} budget exceeded`, false);
   }
 
@@ -681,6 +718,8 @@ export class GraphExecutor {
       reviewDecisions: [...run.reviewDecisions.values()].map((decision) => cloneJson(decision)),
       sideEffectKeys: [...run.sideEffectKeys].sort(),
       budget: cloneJson(run.budget),
+      executionCountByNodeId: Object.fromEntries(run.executionCountByNodeId),
+      consumedReviewTaskIds: [...run.consumedReviewTaskIds].sort(),
       createdAt: run.now(),
     };
     if (run.nextNodeId !== undefined) checkpoint.nextNodeId = run.nextNodeId;
@@ -733,6 +772,8 @@ export class GraphExecutor {
       id: options.id ?? defaultId,
       maxSteps: options.maxSteps ?? 500,
       steps: 0,
+      executionCountByNodeId: new Map(Object.entries(checkpoint.executionCountByNodeId ?? {})),
+      consumedReviewTaskIds: new Set(checkpoint.consumedReviewTaskIds ?? []),
     };
     if (checkpoint.status === 'completed') run.output = checkpoint.outputByNodeId[this.graph.definition.terminalNodeIds[0]];
     this.activeRuns.set(graphRunId, run);
@@ -746,6 +787,7 @@ export class GraphExecutor {
     payload: Record<string, unknown> = {},
     nodeId?: string,
     attempt?: number,
+    nodeRunId?: string,
   ): void {
     const previousEvent = this.eventStore.list(run.graphRunId).at(-1);
     const event = createExecutionEvent({
@@ -758,11 +800,16 @@ export class GraphExecutor {
       sequence: this.eventStore.lastSequence(run.graphRunId) + 1,
       occurredAt: run.now(),
       nodeId,
-      nodeRunId: nodeId ? `${run.graphRunId}:${nodeId}:attempt-${attempt ?? 1}` : undefined,
+      nodeRunId: nodeRunId ?? (nodeId ? this.nodeRunId(run, nodeId, attempt ?? 1) : undefined),
       attempt,
       payload: payloadOf(payload),
     });
     this.eventStore.append(event);
+  }
+
+  private nodeRunId(run: MutableRun, nodeId: string, attempt: number): string {
+    const executionOrdinal = run.executionCountByNodeId.get(nodeId) ?? 1;
+    return `${run.graphRunId}:${nodeId}:execution-${executionOrdinal}:attempt-${attempt}`;
   }
 
   private requireNode(nodeId: string): NodeDefinition {
@@ -855,6 +902,8 @@ function taskToPayload(task: ReviewTask): JsonObject {
     id: task.id,
     graphRunId: task.graphRunId,
     nodeId: task.nodeId,
+    nodeRunId: task.nodeRunId,
+    executionOrdinal: task.executionOrdinal,
     gateId: task.gateId,
     status: task.status,
     availableActions: task.availableActions,
@@ -868,6 +917,8 @@ function taskToPayload(task: ReviewTask): JsonObject {
 function reviewDecisionToPayload(decision: ReviewDecision): JsonObject {
   return payloadOf({
     taskId: decision.taskId,
+    nodeId: decision.nodeId,
+    executionOrdinal: decision.executionOrdinal,
     action: decision.action,
     reviewerId: decision.reviewerId,
     reviewerRole: decision.reviewerRole,
@@ -898,6 +949,47 @@ function reviewStatusFromAction(action: ReviewAction): ReviewTask['status'] {
     case 'request_revision':
       return 'revision_requested';
   }
+}
+
+function reviewActionsFromInput(payload: JsonObject, allowedActions: ReviewAction[]): ReviewAction[] {
+  const requested = payload.availableActions;
+  if (requested === undefined) return [...allowedActions];
+  if (!Array.isArray(requested) || requested.length === 0) {
+    throw new GraphKernelError('INVALID_REVIEW_CONFIGURATION', 'availableActions must be a non-empty array');
+  }
+  const actions = requested.filter((value): value is ReviewAction => (
+    typeof value === 'string' &&
+    ['approve', 'cancel', 'edit_and_approve', 'reject', 'request_revision'].includes(value)
+  ));
+  if (actions.length !== requested.length || actions.some((action) => !allowedActions.includes(action))) {
+    throw new GraphKernelError('REVIEW_ACTION_NOT_ALLOWED', 'Dynamic review actions exceed the node contract');
+  }
+  return [...new Set(actions)];
+}
+
+function reviewRoleFromInput(
+  payload: JsonObject,
+  defaultRole: string | undefined,
+  allowedRoles: string[] | undefined,
+): string | undefined {
+  const role = payload.requiredRole;
+  if (role === undefined) return defaultRole;
+  if (typeof role !== 'string' || !role.trim()) {
+    throw new GraphKernelError('INVALID_REVIEW_CONFIGURATION', 'requiredRole must be a non-empty string');
+  }
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    throw new GraphKernelError('REVIEW_ROLE_REQUIRED', `Review role ${role} is not allowed by the node contract`);
+  }
+  return role;
+}
+
+function reviewGateFromInput(payload: JsonObject, defaultGate: string): string {
+  const gate = payload.reviewGateId;
+  if (gate === undefined) return defaultGate;
+  if (typeof gate !== 'string' || !gate.trim()) {
+    throw new GraphKernelError('INVALID_REVIEW_CONFIGURATION', 'reviewGateId must be a non-empty string');
+  }
+  return gate;
 }
 
 function retryDelayMs(policy: import('./types').RetryPolicy | undefined, attempt: number): number {

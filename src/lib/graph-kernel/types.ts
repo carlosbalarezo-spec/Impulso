@@ -78,6 +78,10 @@ export interface NodeDefinition {
   requiredReviewRole?: string;
   join?: JoinPolicy;
   idempotencyKeyPath?: string;
+  repeatable?: boolean;
+  reviewActions?: ReviewAction[];
+  allowedReviewRoles?: string[];
+  resumeOnActions?: ReviewAction[];
 }
 
 export type CapabilityKind = 'deterministic' | 'human_review' | 'model' | 'tool';
@@ -181,8 +185,10 @@ export interface ReviewTask {
   id: string;
   graphRunId: string;
   nodeId: string;
+  nodeRunId?: string;
+  executionOrdinal?: number;
   gateId: string;
-  status: 'approved' | 'cancelled' | 'pending' | 'rejected' | 'revision_requested';
+  status: 'approved' | 'cancelled' | 'pending' | 'rejected' | 'revision_requested' | 'revision_resolved';
   availableActions: ReviewAction[];
   requiredRole?: string;
   payload: JsonObject;
@@ -193,6 +199,7 @@ export interface ReviewTask {
 export interface ReviewDecision {
   taskId: string;
   nodeId?: string;
+  executionOrdinal?: number;
   action: ReviewAction;
   reviewerId: string;
   reviewerRole?: string;
@@ -299,6 +306,8 @@ export interface GraphCheckpoint {
   reviewDecisions: ReviewDecision[];
   sideEffectKeys: string[];
   budget: BudgetUsage;
+  executionCountByNodeId?: Record<string, number>;
+  consumedReviewTaskIds?: string[];
   nextNodeId?: string;
   nextInput?: JsonValue;
   createdAt: string;
@@ -329,6 +338,8 @@ export interface GraphRuntimeOptions {
   now?: () => string;
   id?: (prefix: string) => string;
   maxSteps?: number;
+  tenantId?: string;
+  profileId?: string;
 }
 
 export class GraphKernelError extends Error {

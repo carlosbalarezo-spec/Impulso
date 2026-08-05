@@ -48,11 +48,12 @@ export class InMemoryEventStore implements EventStore {
       if (!event.nodeId) {
         throw new GraphKernelError('INVALID_EVENT_PAYLOAD', 'node_completed requires nodeId');
       }
+      const completionKey = event.nodeRunId ?? event.nodeId;
       const keys = this.completionKeysByRun.get(event.graphRunId) ?? new Set<string>();
-      if (keys.has(event.nodeId)) {
-        throw new GraphKernelError('DUPLICATE_COMPLETION', `Duplicate completion for node ${event.nodeId}`);
+      if (keys.has(completionKey)) {
+        throw new GraphKernelError('DUPLICATE_COMPLETION', `Duplicate completion for node run ${completionKey}`);
       }
-      keys.add(event.nodeId);
+      keys.add(completionKey);
       this.completionKeysByRun.set(event.graphRunId, keys);
     }
 
@@ -148,7 +149,8 @@ function validateCheckpointShape(checkpoint: GraphCheckpoint): void {
     !Array.isArray(checkpoint.completedNodeIds) ||
     !Array.isArray(checkpoint.pendingReviews) ||
     !Array.isArray(checkpoint.reviewDecisions) ||
-    !Array.isArray(checkpoint.sideEffectKeys)
+    !Array.isArray(checkpoint.sideEffectKeys) ||
+    (checkpoint.consumedReviewTaskIds !== undefined && !Array.isArray(checkpoint.consumedReviewTaskIds))
   ) {
     throw new GraphKernelError('CORRUPTED_CHECKPOINT', 'Checkpoint arrays are invalid');
   }

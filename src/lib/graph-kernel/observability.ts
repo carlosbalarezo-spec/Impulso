@@ -151,6 +151,8 @@ function taskFromPayload(value: unknown): ReviewTask | undefined {
     id: value.id,
     graphRunId: value.graphRunId,
     nodeId: value.nodeId,
+    nodeRunId: typeof value.nodeRunId === 'string' ? value.nodeRunId : undefined,
+    executionOrdinal: typeof value.executionOrdinal === 'number' ? value.executionOrdinal : undefined,
     gateId: value.gateId,
     status: value.status as ReviewTask['status'],
     availableActions: value.availableActions as ReviewTask['availableActions'],

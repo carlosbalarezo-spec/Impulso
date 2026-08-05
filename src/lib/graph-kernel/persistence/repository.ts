@@ -319,10 +319,13 @@ export class GraphPersistenceRepository {
     if (event.type === 'node_completed' && event.nodeId) {
       if (document.events.some((existing) => (
         existing.graphRunId === event.graphRunId &&
-        existing.nodeId === event.nodeId &&
+        (event.nodeRunId ? existing.nodeRunId === event.nodeRunId : existing.nodeId === event.nodeId) &&
         existing.type === 'node_completed'
       ))) {
-        throw new GraphKernelError('DUPLICATE_COMPLETION', `Duplicate completion for ${event.nodeId}`);
+        throw new GraphKernelError(
+          'DUPLICATE_COMPLETION',
+          `Duplicate completion for ${event.nodeRunId ?? event.nodeId}`,
+        );
       }
     }
     const record: PersistentEventRecord = {
@@ -458,6 +461,8 @@ export class GraphPersistenceRepository {
       graphId: run.graphId,
       graphVersion: run.graphVersion,
       nodeId: typeof task.nodeId === 'string' ? task.nodeId : event.nodeId ?? 'unknown',
+      nodeRunId: typeof task.nodeRunId === 'string' ? task.nodeRunId : event.nodeRunId,
+      executionOrdinal: typeof task.executionOrdinal === 'number' ? task.executionOrdinal : undefined,
       gateId: typeof task.gateId === 'string' ? task.gateId : 'unknown',
       status: 'pending',
       availableActions: Array.isArray(task.availableActions) ? task.availableActions as ReviewAction[] : [],

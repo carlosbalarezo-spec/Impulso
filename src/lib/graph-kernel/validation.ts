@@ -163,6 +163,29 @@ function validateNodeDefinitionShape(node: unknown, path: string, errors: string
   optionalString(node, 'requiredReviewRole', errors, path);
   optionalString(node, 'idempotencyKeyPath', errors, path);
 
+  if (node.repeatable !== undefined && typeof node.repeatable !== 'boolean') {
+    errors.push(`${path}.repeatable must be boolean`);
+  }
+  if (node.reviewActions !== undefined) {
+    validateStringEnumArray(
+      node.reviewActions,
+      ['approve', 'cancel', 'edit_and_approve', 'reject', 'request_revision'],
+      `${path}.reviewActions`,
+      errors,
+    );
+  }
+  if (node.allowedReviewRoles !== undefined) {
+    validateStringArray(node.allowedReviewRoles, `${path}.allowedReviewRoles`, errors);
+  }
+  if (node.resumeOnActions !== undefined) {
+    validateStringEnumArray(
+      node.resumeOnActions,
+      ['approve', 'cancel', 'edit_and_approve', 'reject', 'request_revision'],
+      `${path}.resumeOnActions`,
+      errors,
+    );
+  }
+
   if (node.inputSchema !== undefined) validateKernelSchemaDefinition(node.inputSchema, `${path}.inputSchema`, errors);
   if (node.outputSchema !== undefined) validateKernelSchemaDefinition(node.outputSchema, `${path}.outputSchema`, errors);
   if (node.allowedStateMutations !== undefined) validateStringArray(node.allowedStateMutations, `${path}.allowedStateMutations`, errors);
@@ -429,6 +452,17 @@ function validateStringArray(value: unknown, path: string, errors: string[]): vo
 function validateJsonArray(value: unknown, path: string, errors: string[]): void {
   if (!Array.isArray(value) || !value.every((item) => isJsonValue(item))) {
     errors.push(`${path} must be an array of JSON values`);
+  }
+}
+
+function validateStringEnumArray(
+  value: unknown,
+  allowed: string[],
+  path: string,
+  errors: string[],
+): void {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string' && allowed.includes(item))) {
+    errors.push(`${path} must contain only: ${allowed.join(', ')}`);
   }
 }
 
