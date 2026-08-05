@@ -28,7 +28,7 @@
       "id": "suspend",
       "kind": "human_review",
       "repeatable": true,
-      "reviewActions": ["approve", "reject", "request_revision", "edit_and_approve", "cancel"],
+      "reviewActions": ["approve", "reject", "request_revision", "cancel"],
       "allowedReviewRoles": ["profile_owner", "identity_reviewer"],
       "resumeOnActions": ["request_revision"]
     },

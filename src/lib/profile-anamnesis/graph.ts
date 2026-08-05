@@ -248,7 +248,7 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
         outputSchema: anySchema,
         allowedStateMutations: [],
         reviewGateId: 'profile_anamnesis_suspend',
-        reviewActions: ['approve', 'reject', 'request_revision', 'edit_and_approve', 'cancel'],
+        reviewActions: ['approve', 'reject', 'request_revision', 'cancel'],
         allowedReviewRoles: ['profile_owner', 'identity_reviewer'],
         resumeOnActions: ['request_revision'],
         repeatable: true,

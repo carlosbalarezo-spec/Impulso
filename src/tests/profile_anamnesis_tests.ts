@@ -21,6 +21,8 @@ import {
   InMemoryProfileAnamnesisDocumentStore,
   ProfileAnamnesisApplicationService,
   ProfileAnamnesisWorkflow,
+  PostgresProfileAnamnesisDocumentStore,
+  createEmptyProfileAnamnesisDocument,
   createProfileAnamnesisGraphDefinition,
   type ActorScope,
   type AnamnesisCapabilitySet,
@@ -28,6 +30,9 @@ import {
   type IdentityPackage,
   type ProfileAnamnesisIdFactory,
   type ProfileAnamnesisRepository,
+  type PostgresQueryResult,
+  type PostgresTransaction,
+  type PostgresTransactionProvider,
   type ProfileRecord,
 } from '../lib/profile-anamnesis';
 import { TestFileProfileAnamnesisDocumentStore } from '../lib/profile-anamnesis/testing/fileDocumentStore';
@@ -74,6 +79,45 @@ interface Fixture {
   graphFile?: string;
   domainFile?: string;
   tempDirectory?: string;
+}
+
+class FakePostgresProvider implements PostgresTransactionProvider, PostgresTransaction {
+  private initialized = false;
+  private revision = 0;
+  private document = createEmptyProfileAnamnesisDocument();
+  conflictNextUpdate = false;
+
+  async query<Row>(sql: string, parameters: readonly unknown[] = []): Promise<PostgresQueryResult<Row>> {
+    if (sql.includes('INSERT INTO profile_anamnesis_documents')) {
+      if (!this.initialized) {
+        this.initialized = true;
+        this.document = JSON.parse(String(parameters[2])) as typeof this.document;
+      }
+      return { rows: [], rowCount: 1 };
+    }
+    if (sql.includes('SELECT revision, document_json')) {
+      if (!this.initialized) return { rows: [], rowCount: 0 };
+      return {
+        rows: [{ revision: this.revision, document_json: this.document } as unknown as Row],
+        rowCount: 1,
+      };
+    }
+    if (sql.includes('UPDATE profile_anamnesis_documents')) {
+      if (this.conflictNextUpdate) {
+        this.conflictNextUpdate = false;
+        return { rows: [], rowCount: 0 };
+      }
+      assert.equal(parameters[4], this.revision);
+      this.document = JSON.parse(String(parameters[2])) as typeof this.document;
+      this.revision += 1;
+      return { rows: [], rowCount: 1 };
+    }
+    throw new Error(`Unexpected SQL in fake provider: ${sql}`);
+  }
+
+  transaction<T>(operation: (transaction: PostgresTransaction) => Promise<T>): Promise<T> {
+    return operation(this);
+  }
 }
 
 function clock(start = Date.parse('2026-08-04T12:00:00.000Z')): () => string {
@@ -341,6 +385,36 @@ test('profile lifecycle: unapproved profile cannot masquerade as eligible', asyn
   assert.equal(summary.lifecycleStatus, 'anamnesis_required');
   assert.equal(summary.eligible, false);
   await expectCode(() => fixture.app.retrieveApprovedIdentity(OWNER, profile.id), 'APPROVED_IDENTITY_NOT_FOUND');
+});
+
+test('profile persistence: PostgreSQL adapter executes tenant-bound atomic repository mutations', async () => {
+  const provider = new FakePostgresProvider();
+  const store = new PostgresProfileAnamnesisDocumentStore(provider, OWNER.tenantId, clock());
+  const repository = new DocumentProfileAnamnesisRepository(store);
+  await repository.initialize();
+  const profile = await repository.createProfile({
+    scope: OWNER,
+    profileId: 'postgres-profile-001',
+    profileVersionId: 'postgres-profile-version-001',
+    name: 'Perfil PostgreSQL',
+    now: clock()(),
+  });
+  assert.equal((await repository.getProfile({ ...OWNER, profileId: profile.id }))?.name, 'Perfil PostgreSQL');
+  await expectCode(() => repository.createProfile({
+    scope: { ...OWNER, tenantId: 'tenant-other' },
+    profileId: 'postgres-profile-other',
+    profileVersionId: 'postgres-version-other',
+    name: 'Otro tenant',
+    now: clock()(),
+  }), 'TENANT_SCOPE_VIOLATION');
+});
+
+test('profile persistence: PostgreSQL adapter surfaces optimistic revision conflicts', async () => {
+  const provider = new FakePostgresProvider();
+  const store = new PostgresProfileAnamnesisDocumentStore(provider, OWNER.tenantId, clock());
+  await store.initialize();
+  provider.conflictNextUpdate = true;
+  await expectCode(() => store.transaction((document) => document.schemaVersion), 'PROFILE_PERSISTENCE_CONCURRENCY_CONFLICT');
 });
 
 test('interview lifecycle: start session compiles the real graph and suspends with one initial question', async () => {
