@@ -107,6 +107,9 @@
       "enum": [
         "pending",
         "resolved",
+        "revision_requested",
+        "revision_resolved",
+        "rejected",
         "cancelled",
         "expired"
       ]

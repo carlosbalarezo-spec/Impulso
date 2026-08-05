@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "IMPULSO — Mesa Editorial Inteligente y Supervisada",
-  description: "Dashboard interno de curación de contenido, análisis psicológico deportivo y gobernanza de guiones para video vertical 9:16.",
+  title: "IMPULSO — Profile Anamnesis",
+  description: "Entrevista adaptativa y revisión humana para construir una identidad de perfil con evidencia.",
 };
 
 export default function RootLayout({

@@ -40,6 +40,15 @@ export const startAnamnesisCommandSchema = z.object({
   locale: z.string().trim().regex(/^[a-z]{2}(?:-[A-Z]{2})?$/).default('es'),
 }).strict();
 
+export const cancelAnamnesisCommandSchema = z.object({
+  commandId: identifier,
+  profileId: identifier,
+  sessionId: identifier,
+  graphRunId: identifier,
+  reviewTaskId: identifier,
+  reason: z.string().trim().min(1).max(500).default('cancelled_by_profile_owner'),
+}).strict();
+
 export const interviewInputEnvelopeSchema = z.object({
   kind: z.literal('text'),
   text: z.string().trim().min(1).max(8000),

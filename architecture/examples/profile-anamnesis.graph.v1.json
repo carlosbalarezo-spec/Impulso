@@ -1,0 +1,61 @@
+{
+  "artifactStatus": "phase3_executable_contract",
+  "sourceOfTruth": "src/lib/profile-anamnesis/graph.ts",
+  "graphId": "profile_anamnesis",
+  "graphVersion": "v1.0.0",
+  "stateSchemaVersion": 1,
+  "entryNodeId": "initialize_session",
+  "terminalNodeIds": ["complete"],
+  "budgetPolicy": {
+    "maxTokens": 10000,
+    "maxCost": 0,
+    "currency": "USD",
+    "warningRatio": 0.8,
+    "onExceeded": "fail_graph"
+  },
+  "nodes": [
+    { "id": "initialize_session", "kind": "deterministic" },
+    { "id": "collect_context", "kind": "deterministic" },
+    { "id": "generate_adaptive_question", "kind": "model", "capabilityId": "anamnesis_question_generator", "repeatable": true },
+    { "id": "interpret_answer", "kind": "model", "capabilityId": "anamnesis_answer_interpreter", "repeatable": true },
+    { "id": "update_hypotheses", "kind": "deterministic", "repeatable": true },
+    { "id": "detect_gaps", "kind": "model", "capabilityId": "anamnesis_gap_detector", "repeatable": true },
+    { "id": "detect_contradictions", "kind": "model", "capabilityId": "anamnesis_contradiction_detector", "repeatable": true },
+    { "id": "request_clarification", "kind": "deterministic", "repeatable": true },
+    { "id": "synthesize_identity", "kind": "model", "capabilityId": "anamnesis_identity_synthesizer" },
+    { "id": "request_identity_review", "kind": "deterministic", "repeatable": true },
+    {
+      "id": "suspend",
+      "kind": "human_review",
+      "repeatable": true,
+      "reviewActions": ["approve", "reject", "request_revision", "edit_and_approve", "cancel"],
+      "allowedReviewRoles": ["profile_owner", "identity_reviewer"],
+      "resumeOnActions": ["request_revision"]
+    },
+    { "id": "revise_identity", "kind": "model", "capabilityId": "anamnesis_identity_synthesizer", "repeatable": true },
+    { "id": "approve_identity", "kind": "deterministic" },
+    { "id": "persist_identity_version", "kind": "tool", "capabilityId": "profile_identity_writer", "idempotencyKeyPath": "/idempotencyKey" },
+    { "id": "complete", "kind": "terminal" }
+  ],
+  "edges": [
+    { "id": "initialize_to_context", "from": "initialize_session", "to": "collect_context" },
+    { "id": "context_to_question", "from": "collect_context", "to": "generate_adaptive_question" },
+    { "id": "question_to_suspend", "from": "generate_adaptive_question", "to": "suspend" },
+    { "id": "answer_to_interpretation", "from": "suspend", "to": "interpret_answer", "when": { "path": "/payload/route", "equals": "interpret_answer" } },
+    { "id": "draft_submission_to_review", "from": "suspend", "to": "request_identity_review", "when": { "path": "/payload/route", "equals": "request_identity_review" } },
+    { "id": "revision_to_revise", "from": "suspend", "to": "revise_identity", "when": { "path": "/payload/route", "equals": "revise_identity" } },
+    { "id": "approval_to_approve", "from": "suspend", "to": "approve_identity", "when": { "path": "/payload/route", "equals": "approve_identity" } },
+    { "id": "interpretation_to_hypotheses", "from": "interpret_answer", "to": "update_hypotheses" },
+    { "id": "hypotheses_to_gaps", "from": "update_hypotheses", "to": "detect_gaps" },
+    { "id": "gaps_to_contradictions", "from": "detect_gaps", "to": "detect_contradictions" },
+    { "id": "contradictions_to_clarification", "from": "detect_contradictions", "to": "request_clarification", "when": { "path": "/route", "equals": "clarify" } },
+    { "id": "contradictions_to_next_question", "from": "detect_contradictions", "to": "generate_adaptive_question", "when": { "path": "/route", "equals": "continue" } },
+    { "id": "contradictions_to_synthesis", "from": "detect_contradictions", "to": "synthesize_identity", "when": { "path": "/route", "equals": "synthesize" } },
+    { "id": "clarification_to_suspend", "from": "request_clarification", "to": "suspend" },
+    { "id": "synthesis_to_draft_submission", "from": "synthesize_identity", "to": "suspend" },
+    { "id": "identity_review_to_suspend", "from": "request_identity_review", "to": "suspend" },
+    { "id": "revision_to_review", "from": "revise_identity", "to": "request_identity_review" },
+    { "id": "approval_to_persistence", "from": "approve_identity", "to": "persist_identity_version" },
+    { "id": "persistence_to_complete", "from": "persist_identity_version", "to": "complete" }
+  ]
+}

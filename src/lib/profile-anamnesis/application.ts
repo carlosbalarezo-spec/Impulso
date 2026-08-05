@@ -15,6 +15,7 @@ import {
 } from './types';
 import {
   actorScopeSchema,
+  cancelAnamnesisCommandSchema,
   createProfileCommandSchema,
   parseInterviewEnvelope,
   resolveReviewCommandSchema,
@@ -122,6 +123,20 @@ export class ProfileAnamnesisApplicationService {
     const answer = parseInterviewEnvelope(input.answer);
     await this.workflow.submitAnswer({ ...input, scope, answer });
     return this.retrieveInterviewState(actor, input.profileId, input.sessionId);
+  }
+
+  async cancelAnamnesis(actorInput: unknown, commandInput: unknown): Promise<CurrentInterviewProjection> {
+    const actor = parseActor(actorInput);
+    const command = parseCommand(cancelAnamnesisCommandSchema, commandInput, 'INVALID_CANCEL_ANAMNESIS_COMMAND');
+    const scope = profileScope(actor, command.profileId);
+    await this.workflow.cancelAnamnesis({
+      scope,
+      sessionId: command.sessionId,
+      graphRunId: command.graphRunId,
+      reviewTaskId: command.reviewTaskId,
+      reason: command.reason,
+    });
+    return this.retrieveInterviewState(actor, command.profileId, command.sessionId);
   }
 
   async retrieveCurrentInterviewState(

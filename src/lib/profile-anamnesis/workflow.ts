@@ -50,6 +50,14 @@ export interface SubmitAnswerWorkflowInput {
   answer: InterviewInputEnvelope;
 }
 
+export interface CancelAnamnesisWorkflowInput {
+  scope: ProfileScope;
+  sessionId: string;
+  graphRunId: string;
+  reviewTaskId: string;
+  reason: string;
+}
+
 export interface ResolveIdentityReviewWorkflowInput {
   scope: ProfileScope;
   sessionId: string;
@@ -148,6 +156,27 @@ export class ProfileAnamnesisWorkflow {
           sessionId: session.id,
           profileId: input.scope.profileId,
         },
+      },
+      { id: (prefix) => this.ids.next(prefix), now: this.now },
+    );
+    await this.synchronizeDomain(input.scope, snapshot);
+    return snapshot;
+  }
+
+  async cancelAnamnesis(input: CancelAnamnesisWorkflowInput): Promise<GraphRunSnapshot> {
+    const session = await this.requireSession(input.scope, input.sessionId, input.graphRunId);
+    const task = this.requirePendingTask(input.graphRunId, input.reviewTaskId, 'interview_answer_gate');
+    if (task.requiredRole !== 'profile_owner' || session.userId !== input.scope.userId) {
+      throw new GraphKernelError('PROFILE_OWNER_REQUIRED', 'Only the profile owner may cancel an active interview');
+    }
+    const snapshot = await this.createExecutor().resolveReview(
+      input.graphRunId,
+      task.id,
+      {
+        action: 'cancel',
+        reviewerId: input.scope.userId,
+        reviewerRole: 'profile_owner',
+        notes: input.reason,
       },
       { id: (prefix) => this.ids.next(prefix), now: this.now },
     );
@@ -371,6 +400,21 @@ export class ProfileAnamnesisWorkflow {
         pendingReviewTaskId: null,
         now: this.now(),
       });
+      const profile = await this.repository.getProfile(scope);
+      if (
+        profile &&
+        !profile.activeIdentityVersionId &&
+        ['anamnesis_in_progress', 'identity_review'].includes(profile.status)
+      ) {
+        await this.repository.transitionProfile({
+          scope: ownerScope,
+          expected: ['anamnesis_in_progress', 'identity_review'],
+          status: 'anamnesis_required',
+          profileVersionId: this.ids.next('profile-version'),
+          graphRunId: snapshot.graphRunId,
+          now: this.now(),
+        });
+      }
     }
   }
 }

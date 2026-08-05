@@ -1,0 +1,147 @@
+import assert from 'assert/strict';
+import fs from 'fs';
+import path from 'path';
+import { NextRequest } from 'next/server';
+import { POST } from '../app/api/profile-anamnesis/route';
+import type {
+  CurrentInterviewProjection,
+  IdentityVersionRecord,
+  ProfileSummaryProjection,
+} from '../lib/profile-anamnesis';
+
+interface SuccessResponse {
+  ok: true;
+  profiles: ProfileSummaryProjection[];
+  projection?: CurrentInterviewProjection;
+  versions: IdentityVersionRecord[];
+}
+
+interface ErrorResponse {
+  ok: false;
+  error: { code: string; message: string };
+}
+
+type BoundaryResponse = SuccessResponse | ErrorResponse;
+
+let commandSequence = 0;
+
+async function command(action: string, payload: Record<string, unknown> = {}) {
+  commandSequence += 1;
+  const request = new NextRequest('http://localhost/api/profile-anamnesis', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, commandId: `boundary-command-${commandSequence}`, ...payload }),
+  });
+  const response = await POST(request);
+  return {
+    status: response.status,
+    body: await response.json() as BoundaryResponse,
+  };
+}
+
+async function main() {
+  const created = await command('create_profile', { name: 'Perfil accesible' });
+  assert.equal(created.status, 200);
+  assert(created.body.ok && created.body.projection);
+  const profileId = created.body.projection.profile.id;
+  assert.equal(created.body.profiles.find((profile) => profile.id === profileId)?.selected, true);
+
+  let current = await successful(command('start_anamnesis', { profileId }));
+  assert(current.projection?.pendingQuestion);
+  assert.equal(current.projection.pendingReview?.gateId, 'interview_answer_gate');
+
+  const answers = [
+    'Mi propósito es enseñar decisiones sostenibles con evidencia.',
+    'Busco transformar confusión en criterio para equipos pequeños.',
+    'Nuestra voz es clara, sobria y responsable con la seguridad.',
+    'Los valores centrales son rigor, cuidado y honestidad.',
+    'La identidad visual debe ser serena y accesible.',
+    'Las fuentes deben ser verificables y transparentes.',
+  ];
+  for (const answer of answers) {
+    const projection = current.projection;
+    if (!projection || projection.draft) break;
+    assert(projection.session && projection.pendingQuestion && projection.pendingReview);
+    current = await successful(command('submit_answer', {
+      profileId,
+      sessionId: projection.session.id,
+      graphRunId: projection.session.graphRunId,
+      reviewTaskId: projection.pendingReview.id,
+      questionId: projection.pendingQuestion.id,
+      answer,
+    }));
+  }
+
+  let projection = current.projection;
+  assert(projection?.session && projection.draft && projection.pendingReview);
+  assert.equal(projection.pendingReview.gateId, 'identity_draft_submission_gate');
+  current = await successful(command('submit_identity_review', {
+    profileId,
+    sessionId: projection.session.id,
+    graphRunId: projection.session.graphRunId,
+    draftId: projection.draft.id,
+    reviewTaskId: projection.pendingReview.id,
+  }));
+  projection = current.projection;
+  assert.equal(projection?.pendingReview?.gateId, 'identity_approval_gate');
+
+  assert(projection?.session && projection.draft && projection.pendingReview);
+  const firstDraftId = projection.draft.id;
+  current = await successful(command('resolve_identity_review', {
+    profileId,
+    sessionId: projection.session.id,
+    graphRunId: projection.session.graphRunId,
+    reviewTaskId: projection.pendingReview.id,
+    reviewAction: 'request_revision',
+    notes: 'purpose: expresar el propósito con mayor precisión.',
+  }));
+  projection = current.projection;
+  assert(projection?.draft && projection.pendingReview && projection.session);
+  assert.notEqual(projection.draft.id, firstDraftId);
+  assert.equal(projection.draft.parentDraftId, firstDraftId);
+  assert.equal(projection.pendingReview.gateId, 'identity_approval_gate');
+  current = await successful(command('resolve_identity_review', {
+    profileId,
+    sessionId: projection.session.id,
+    graphRunId: projection.session.graphRunId,
+    reviewTaskId: projection.pendingReview.id,
+    reviewAction: 'approve',
+    notes: 'Evidencia revisada.',
+  }));
+  assert(current.projection?.approvedIdentity);
+  assert.equal(current.projection.profile.status, 'eligible');
+  assert.equal(current.versions.length, 1);
+
+  const arbitraryStatus = await command('set_status', { profileId, status: 'eligible' });
+  assert.equal(arbitraryStatus.status, 400);
+  assert(!arbitraryStatus.body.ok && arbitraryStatus.body.error.code === 'UI_COMMAND_NOT_ALLOWED');
+
+  const clientSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'profile-anamnesis-client.tsx'), 'utf8');
+  const cssSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8');
+  assert.match(clientSource, /<label htmlFor="interview-answer">/);
+  assert.match(clientSource, /aria-live="polite"/);
+  assert.match(clientSource, /aria-label="Dimensiones de identidad con evidencia"/);
+  assert.match(clientSource, /className="skip-link"/);
+  assert.doesNotMatch(clientSource, /dangerouslySetInnerHTML/);
+  assert.match(cssSource, /@media \(max-width: 620px\)/);
+  assert.match(cssSource, /:focus-visible/);
+  assert.match(cssSource, /min-height: 44px/);
+  assert.doesNotMatch(clientSource, /onKeyDown|role="button"/);
+
+  console.log('[PASS] app boundary: profile creation and selection use typed services');
+  console.log('[PASS] app boundary: adaptive interview reaches a reviewable structured draft');
+  console.log('[PASS] app boundary: durable revision and approval complete through allowlisted commands');
+  console.log('[PASS] app boundary: arbitrary workflow status mutation is rejected');
+  console.log('[PASS] UI boundary: safe text rendering and semantic form labels are present');
+  console.log('[PASS] UI boundary: keyboard focus, touch targets, and mobile layout are explicit');
+  console.log('Profile Anamnesis application/UI boundary tests: 6 passed, 0 failed.');
+}
+
+async function successful(pending: ReturnType<typeof command>): Promise<SuccessResponse> {
+  const result = await pending;
+  assert.equal(result.status, 200);
+  assert(result.body.ok, result.body.ok ? undefined : `${result.body.error.code}: ${result.body.error.message}`);
+  return result.body;
+}
+
+void main();

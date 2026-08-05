@@ -137,13 +137,17 @@ or suspends according to the versioned graph policy.
 
 - Graph definitions, runs, node runs, events, checkpoints, review tasks,
   idempotency records, calls, and usage continue through Phase 2 interfaces.
-- Phase 3 adds normalized PostgreSQL tables for the domain records above and a
-  provider-neutral SQL adapter.
+- Phase 3 adds a tenant-bound PostgreSQL JSONB aggregate with row locking,
+  revision compare-and-swap, and a provider-neutral SQL adapter. The aggregate
+  contains the explicit domain records above; normalized read projections are
+  deferred until query volume justifies them.
 - Deterministic restoration tests reconstruct both Phase 2 and Phase 3
   test-only file adapters, compile/register the exact graph version, rebuild
   handlers and executor, then continue from the latest checkpoint.
-- Unique constraints protect `(tenant, profile)`, active sessions, client
-  answer IDs, turn order, draft revision, approval source, and active identity.
+- The PostgreSQL tenant primary key and atomic aggregate revision protect
+  concurrent writes. Domain repository invariants protect profile scope,
+  active sessions, client answer IDs, turn order, draft revision, approval
+  source, and one active identity.
 
 ## Privacy And Retention
 
@@ -161,4 +165,3 @@ immutable audit records, subject to future legal retention policy.
 adapter may transcribe audio into that envelope while preserving transcript
 provenance and consent, but it may not call workflow commands directly. No
 voice implementation is included in Phase 3.
-

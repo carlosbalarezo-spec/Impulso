@@ -374,6 +374,26 @@ test('interview lifecycle: valid answer is ordered and the next pending question
   assert.equal(projection.pendingQuestion?.ordinal, 2);
 });
 
+test('interview lifecycle: owner cancellation durably resolves the answer gate and permits a new session', async () => {
+  const fixture = await createFixture();
+  const profile = await createProfile(fixture);
+  const active = await startProfile(fixture, profile, 'cancel-start');
+  assert(active.session && active.pendingReview);
+  const cancelled = await fixture.app.cancelAnamnesis(OWNER, {
+    commandId: 'cancel-command-001',
+    profileId: profile.id,
+    sessionId: active.session.id,
+    graphRunId: active.session.graphRunId,
+    reviewTaskId: active.pendingReview.id,
+    reason: 'El propietario decidió reiniciar el contexto.',
+  });
+  assert.equal(cancelled.session?.status, 'cancelled');
+  assert.equal(cancelled.graph?.status, 'cancelled');
+  assert.equal((await fixture.app.retrieveProfile(OWNER, profile.id)).status, 'anamnesis_required');
+  const restarted = await startProfile(fixture, profile, 'cancel-restart');
+  assert.notEqual(restarted.session?.id, active.session.id);
+});
+
 test('interview lifecycle: malformed empty answer is rejected before graph mutation', async () => {
   const fixture = await createFixture();
   const profile = await createProfile(fixture);
