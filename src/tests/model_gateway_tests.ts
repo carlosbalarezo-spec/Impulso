@@ -4,27 +4,37 @@ import path from 'node:path';
 import { GraphKernelError, type JsonObject } from '../lib/graph-kernel';
 import {
   Aes256GcmCipher,
+  ANAMNESIS_NODE_MODEL_POLICIES,
   AnthropicMessagesAdapter,
   ConfiguredAnamnesisCapabilities,
   DefaultModelCapabilityProbe,
   DefaultModelCapabilityRegistry,
   DefaultModelGateway,
   DefaultModelProviderRegistry,
+  DefaultZeroCostModelPolicy,
   ExactMicrosBudgetLedger,
   GoogleGenerateContentAdapter,
   InMemoryModelGatewayRepository,
   ModelRoutingPolicy,
   OpenAICompatibleAdapter,
   OpenAIResponsesAdapter,
+  OpenRouterModelMetadataVerifier,
+  DEFAULT_ZERO_COST_MODEL_CANDIDATE,
+  OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+  effectivePricingVerificationStatus,
+  parseOpenRouterModelMetadata,
+  pricingApprovalFingerprint,
   PrivateModelEvaluationHarness,
   ReasoningPolicy,
   ServerSecretVault,
   clearSessionSecretsForTests,
+  assertGeminiStructuredOutputSchema,
   disabledFallback,
   estimateCostMicros,
   readSecretKeyring,
   reconcileCost,
   type CapabilityProbeResult,
+  type CredentialScope,
   type ModelConfiguration,
   type ModelCapabilities,
   type ModelGateway,
@@ -58,10 +68,14 @@ const SCOPE = { tenantId: 'tenant-model-tests', userId: 'user-model-tests' };
 
 test('registry: all first-class providers are registered with explicit protocol boundaries', () => {
   const registry = new DefaultModelProviderRegistry();
-  assert.equal(registry.listPresets().length, 10);
+  assert.equal(registry.listPresets().length, 11);
   assert.equal(registry.getPreset('openai').protocol, 'openai-responses');
   assert.equal(registry.getPreset('anthropic').protocol, 'anthropic-messages');
   assert.equal(registry.getPreset('google-gemini').protocol, 'google-generate-content');
+  const openRouter = registry.getPreset('openrouter');
+  assert.equal(openRouter.protocol, 'openai-compatible');
+  assert.equal(openRouter.credentialOwner, 'OpenRouter');
+  assert.deepEqual(openRouter.defaultModels, ['microsoft/mai-ds-r1:free']);
   assert.equal(registry.getPreset('deepseek').compatibility, 'requires_probe');
 });
 
@@ -82,14 +96,97 @@ test('registry: node capability requirements require a current passed endpoint-s
   const registry = new DefaultModelCapabilityRegistry();
   registry.registerModel(modelRegistration());
   assert.throws(() => registry.requireEligible({
+    ...SCOPE,
     providerId: 'custom-openai-compatible', modelId: 'test-model', endpoint: ENDPOINT,
     requirements: ['structuredJson'], now: NOW,
   }), code('MODEL_CAPABILITY_PROBE_REQUIRED'));
-  registry.recordProbe(probeResult({ schemaCompliance: false }));
+  registry.recordProbe(SCOPE, probeResult({ schemaCompliance: false }));
   assert.throws(() => registry.requireEligible({
+    ...SCOPE,
     providerId: 'custom-openai-compatible', modelId: 'test-model', endpoint: ENDPOINT,
     requirements: ['schemaCompliance'], now: NOW,
   }), code('MODEL_CAPABILITY_REQUIREMENTS_NOT_MET'));
+});
+
+test('registry: a validated persisted probe rehydrates a reconstructed runtime without a provider call', async () => {
+  const repository = new InMemoryModelGatewayRepository();
+  await repository.save(configuration());
+  const persisted = await repository.get(SCOPE);
+  assert.ok(persisted);
+
+  const rebuilt = new DefaultModelCapabilityRegistry();
+  rebuilt.rehydratePersistedProbe({
+    scope: SCOPE,
+    configuration: persisted,
+    endpoint: ENDPOINT,
+    now: NOW,
+  });
+  const eligible = rebuilt.requireEligible({
+    ...SCOPE,
+    providerId: 'custom-openai-compatible',
+    modelId: 'test-model',
+    endpoint: ENDPOINT,
+    requirements: ['structuredJson', 'schemaCompliance'],
+    now: NOW,
+  });
+  assert.equal(eligible.checkedAt, NOW);
+  assert.equal(eligible.passed, true);
+});
+
+test('registry: persisted probe rehydration rejects expired, failed, malformed, and mismatched evidence', () => {
+  const hydrate = (candidate: ModelConfiguration) => new DefaultModelCapabilityRegistry().rehydratePersistedProbe({
+    scope: SCOPE,
+    configuration: candidate,
+    endpoint: ENDPOINT,
+    now: NOW,
+  });
+  assert.throws(() => hydrate(configuration({
+    ...probeResult(), checkedAt: '2026-08-04T12:00:00.000Z', expiresAt: NOW,
+  })), code('MODEL_CAPABILITY_PROBE_EXPIRED'));
+  assert.throws(() => hydrate(configuration({
+    ...probeResult(), passed: false,
+    checks: [{ name: 'schema_round_trip', passed: false, detail: 'Synthetic schema failed.' }],
+  })), code('MODEL_CAPABILITY_PROBE_REQUIRED'));
+  assert.throws(() => hydrate(configuration({
+    ...probeResult(), checks: [],
+  })), code('MODEL_CAPABILITY_PROBE_INVALID'));
+  assert.throws(() => hydrate(configuration({
+    ...probeResult(), endpoint: 'https://other.example.test/v1',
+  })), code('MODEL_CAPABILITY_PROBE_MISMATCH'));
+});
+
+test('registry: capability evidence is isolated by tenant, user, provider, and model', () => {
+  const registry = new DefaultModelCapabilityRegistry();
+  registry.rehydratePersistedProbe({ scope: SCOPE, configuration: configuration(), endpoint: ENDPOINT, now: NOW });
+  registry.registerModel({ ...modelRegistration(), modelId: 'other-model' });
+  registry.registerModel({ ...modelRegistration(), providerId: 'openai', modelId: 'test-model' });
+
+  const requireFor = (overrides: Partial<CredentialScope & { providerId: ModelProviderId; modelId: string; endpoint: string }> = {}) => (
+    registry.requireEligible({
+      ...SCOPE,
+      providerId: 'custom-openai-compatible',
+      modelId: 'test-model',
+      endpoint: ENDPOINT,
+      requirements: ['structuredJson'],
+      now: NOW,
+      ...overrides,
+    })
+  );
+  assert.throws(() => requireFor({ tenantId: 'other-tenant' }), code('MODEL_CAPABILITY_PROBE_REQUIRED'));
+  assert.throws(() => requireFor({ userId: 'other-user' }), code('MODEL_CAPABILITY_PROBE_REQUIRED'));
+  assert.throws(() => requireFor({ modelId: 'other-model' }), code('MODEL_CAPABILITY_PROBE_REQUIRED'));
+  assert.throws(() => requireFor({ providerId: 'openai', endpoint: 'https://api.openai.com/v1' }), code('MODEL_CAPABILITY_PROBE_REQUIRED'));
+  assert.equal(requireFor().passed, true);
+});
+
+test('registry: persisted capability evidence cannot be rehydrated under another scope', () => {
+  const registry = new DefaultModelCapabilityRegistry();
+  assert.throws(() => registry.rehydratePersistedProbe({
+    scope: { tenantId: 'other-tenant', userId: SCOPE.userId },
+    configuration: configuration(),
+    endpoint: ENDPOINT,
+    now: NOW,
+  }), code('MODEL_CAPABILITY_PROBE_SCOPE_MISMATCH'));
 });
 
 test('routing: normalized reasoning translates by provider and enforces node minimum', () => {
@@ -97,8 +194,11 @@ test('routing: normalized reasoning translates by provider and enforces node min
   assert.equal(policy.enforceMinimum('economy', 'deep'), 'deep');
   assert.equal(policy.enforceMinimum('maximum', 'balanced'), 'maximum');
   assert.deepEqual(policy.translate({ providerId: 'openai', level: 'deep', capabilities: capabilities() }), { effort: 'high' });
+  assert.deepEqual(policy.translate({ providerId: 'openrouter', level: 'economy', capabilities: capabilities() }), { effort: 'low' });
   assert.deepEqual(policy.translate({ providerId: 'anthropic', level: 'balanced', capabilities: capabilities() }), { budgetTokens: 4096 });
   assert.deepEqual(policy.translate({ providerId: 'google-gemini', level: 'economy', capabilities: capabilities() }), { thinkingLevel: 'MINIMAL' });
+  assert.deepEqual(policy.translate({ providerId: 'google-gemini', level: 'balanced', capabilities: capabilities() }), { thinkingLevel: 'MEDIUM' });
+  assert.deepEqual(policy.translate({ providerId: 'google-gemini', level: 'deep', capabilities: capabilities() }), { thinkingLevel: 'HIGH' });
 });
 
 test('routing: fallback is disabled by default and explicit consent is mandatory', () => {
@@ -211,6 +311,81 @@ test('cost: known fallback pricing hard-stops before alternate transmission when
   assert.equal(harness.adapter.calls.length, 1);
 });
 
+test('default policy: the OpenRouter candidate requires separate current capability and zero-price evidence', () => {
+  const pricing = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
+  const policy = new DefaultZeroCostModelPolicy();
+  const resolution = policy.resolve({ configuration: openRouterConfiguration(pricing), now: NOW });
+  assert.equal(resolution.status, 'AVAILABLE');
+  assert.equal(resolution.zeroCostEligible, true);
+  assert.deepEqual(resolution.evidence, {
+    candidate: true, capabilityValidated: true, pricingVerified: true, liveValidatedForAnamnesis: false,
+  });
+  assert.equal(resolution.candidate.credentialOwner, 'OpenRouter');
+  assert.match(resolution.privacyStatement, /no se afirma Zero Data Retention/i);
+});
+
+test('default policy: unavailable, stale, and capability-ineligible candidates fail closed', () => {
+  const policy = new DefaultZeroCostModelPolicy();
+  const zero = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
+  const unavailable = policy.resolve({ configuration: undefined, now: NOW });
+  assert.equal(unavailable.status, 'UNAVAILABLE');
+  assert.equal(unavailable.message, 'Modelo gratuito predeterminado no disponible actualmente.');
+  const stale = policy.resolve({ configuration: openRouterConfiguration(zero), now: '2026-08-07T12:00:00.000Z' });
+  assert.equal(stale.pricingStatus, 'STALE');
+  assert.equal(stale.status, 'UNAVAILABLE');
+  const incapable = policy.resolve({
+    configuration: openRouterConfiguration(zero, { schemaCompliance: false }),
+    now: NOW,
+  });
+  assert.equal(incapable.evidence.capabilityValidated, false);
+  assert.equal(incapable.status, 'UNAVAILABLE');
+});
+
+test('default policy: candidate is replaceable, ZDR is never inferred, and paid alternatives are not automatic', () => {
+  const replacementModel = 'example/replacement-zero';
+  const replacement = {
+    ...DEFAULT_ZERO_COST_MODEL_CANDIDATE,
+    modelId: replacementModel,
+    modelLabel: 'Replacement Zero',
+    privacy: { dataCollection: 'deny' as const, zdrRequired: true },
+  };
+  const pricing = parseOpenRouterModelMetadata(openRouterMetadata('0', {}, replacementModel), replacementModel, new Date(NOW));
+  const configuration = openRouterConfiguration(pricing, {}, replacementModel);
+  const policy = new DefaultZeroCostModelPolicy(replacement);
+  const unknownZdr = policy.resolve({ configuration, now: NOW });
+  assert.equal(unknownZdr.privacyEligible, false);
+  assert.equal(unknownZdr.status, 'UNAVAILABLE');
+  assert.match(unknownZdr.privacyStatement, /no puede afirmar ZDR/i);
+
+  const zdrPricing = {
+    ...pricing,
+    verification: pricing.verification ? { ...pricing.verification, zdrEligibility: 'VERIFIED' as const } : undefined,
+  };
+  const verifiedZdr = policy.resolve({ configuration: openRouterConfiguration(zdrPricing, {}, replacementModel), now: NOW });
+  assert.equal(verifiedZdr.privacyEligible, true);
+  assert.equal(verifiedZdr.status, 'AVAILABLE');
+
+  const paidPricing = parseOpenRouterModelMetadata(
+    openRouterMetadata('0', { request: '0.01' }, replacementModel), replacementModel, new Date(NOW),
+  );
+  const paid = policy.resolve({ configuration: openRouterConfiguration(paidPricing, {}, replacementModel), now: NOW });
+  assert.equal(paid.pricingStatus, 'PAID');
+  assert.equal(policy.chooseVerifiedZeroCostAlternative([paid]), undefined);
+  assert.equal(policy.chooseVerifiedZeroCostAlternative([paid, verifiedZdr])?.candidate.modelId, replacementModel);
+});
+
+test('pricing authority: provider and model mismatches cannot reuse a verified-zero result', () => {
+  const pricing = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
+  assert.equal(effectivePricingVerificationStatus(pricing, 'google-gemini', OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, NOW), 'UNKNOWN');
+  assert.equal(effectivePricingVerificationStatus(pricing, 'openrouter', 'another/model:free', NOW), 'UNKNOWN');
+  const mismatchedEnvelope = parseOpenRouterModelMetadata(openRouterMetadata('0'), 'another/model:free', new Date(NOW));
+  assert.equal(mismatchedEnvelope.verification?.status, 'UNKNOWN');
+  assert.equal(effectivePricingVerificationStatus(
+    { ...pricing, requestMicrosPerRequest: BigInt(1) },
+    'openrouter', OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, NOW,
+  ), 'UNKNOWN');
+});
+
 test('secrets: session-only credential is server-side, masked, and never returned', async () => {
   clearSessionSecretsForTests();
   const repository = new InMemoryModelGatewayRepository();
@@ -221,6 +396,19 @@ test('secrets: session-only credential is server-side, masked, and never returne
   assert.equal(await vault.resolve(SCOPE, safe.id), 'sk-session-secret-1234');
   const stored = await repository.get(SCOPE, safe.id);
   assert.equal(stored?.ciphertext, undefined);
+});
+
+test('secrets: session-only credential survives same-process server runtime reconstruction', async () => {
+  clearSessionSecretsForTests();
+  const repository = new InMemoryModelGatewayRepository();
+  const first = new ServerSecretVault(repository);
+  await first.store({
+    scope: SCOPE, providerId: 'google-gemini', credentialId: 'credential-hmr-stable',
+    secret: 'same-process-session-secret-1234', storageMode: 'session', now: NOW,
+  });
+  const reconstructed = new ServerSecretVault(repository);
+  assert.equal(await reconstructed.resolve(SCOPE, 'credential-hmr-stable'), 'same-process-session-secret-1234');
+  assert.equal((await reconstructed.list(SCOPE))[0]?.available, true);
 });
 
 test('secrets: encrypted AES-256-GCM credential round-trips and ciphertext differs from plaintext', async () => {
@@ -301,11 +489,15 @@ test('secrets: key rotation decrypts with a previous key and re-encrypts under t
 });
 
 test('security: model gateway source contains no raw console logging or browser secret storage', async () => {
-  const files = ['gateway.ts', 'secrets.ts', 'configurationService.ts', 'runtime.ts'];
+  const files = ['gateway.ts', 'secrets.ts', 'configurationService.ts', 'runtime.ts', 'defaultPolicy.ts', 'openRouter.ts'];
   for (const file of files) {
     const source = await readFile(path.join(process.cwd(), 'src', 'lib', 'model-gateway', file), 'utf8');
     assert(!/console\.(?:log|error|warn)|localStorage|sessionStorage|document\.cookie/.test(source), file);
   }
+  const secretSource = await readFile(path.join(process.cwd(), 'src', 'lib', 'model-gateway', 'secrets.ts'), 'utf8');
+  assert.match(secretSource, /Symbol\.for\('impulso\.model-gateway\.session-secrets'\)/);
+  assert.match(secretSource, /const processStore = process/);
+  assert.match(secretSource, /existingRouteSecrets/);
 });
 
 test('adapters: OpenAI-compatible request validates structured output and reports tokens and cost', async () => {
@@ -320,6 +512,84 @@ test('adapters: OpenAI-compatible request validates structured output and report
   assert.equal(calls[0].url, `${ENDPOINT}/chat/completions`);
   const body = JSON.parse(String(calls[0].init?.body)) as JsonObject;
   assert('response_format' in body && !('reasoning' in body) && !('seed' in body));
+});
+
+test('openrouter: native routing controls, reasoning, provenance, and exact reported cost use the compatible adapter', async () => {
+  let url = '';
+  let headers: Record<string, string> = {};
+  let body: JsonObject = {};
+  const adapter = new OpenAICompatibleAdapter(async (input, init) => {
+    url = input.toString();
+    headers = init?.headers as Record<string, string>;
+    body = JSON.parse(String(init?.body)) as JsonObject;
+    return response({
+      id: 'openrouter-request-1', model: OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+      provider: 'Azure',
+      openrouter_metadata: { provider_name: 'Azure', provider_slug: 'azure', zdr: false, private_value: 'must-not-persist' },
+      choices: [{ message: { content: '{"value":"ok"}' }, finish_reason: 'stop' }],
+      usage: {
+        prompt_tokens: 10, completion_tokens: 7, total_tokens: 17,
+        completion_tokens_details: { reasoning_tokens: 3 }, cost: 0.000123,
+      },
+    });
+  });
+  const request = invocation('openrouter');
+  request.endpoint = 'https://openrouter.ai/api/v1';
+  request.modelId = OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL;
+  request.reasoningParameters = { effort: 'low' };
+  const result = await adapter.invoke(request);
+  assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(headers['X-OpenRouter-Metadata'], 'enabled');
+  assert.equal(body.max_completion_tokens, 100);
+  assert(!('max_tokens' in body));
+  assert.deepEqual(body.reasoning, { effort: 'low' });
+  assert.deepEqual(body.provider, { allow_fallbacks: false, require_parameters: true, data_collection: 'deny' });
+  assert.equal(result.usage.reportedCostMicros, BigInt(123));
+  assert.equal(result.usage.reasoningTokens, 3);
+  assert.equal(result.diagnostics?.upstreamProvider, 'Azure');
+  assert.deepEqual(result.diagnostics?.routingMetadata, { provider_name: 'Azure', provider_slug: 'azure', zdr: false });
+  assert(!JSON.stringify(result.diagnostics).includes('must-not-persist'));
+});
+
+test('openrouter: provider metadata, not a :free suffix, is the only zero-cost authority', () => {
+  const zero = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
+  assert.equal(zero.verification?.status, 'VERIFIED_ZERO_COST');
+  assert.equal(zero.verification?.zeroCostEligible, true);
+  assert.equal(zero.inputMicrosPerMillionTokens, BigInt(0));
+
+  const misleadingPaid = parseOpenRouterModelMetadata(
+    openRouterMetadata('0', { completion: '0.000001' }),
+    OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+    new Date(NOW),
+  );
+  assert.equal(misleadingPaid.verification?.status, 'PAID');
+  assert.equal(misleadingPaid.verification?.zeroCostEligible, false);
+
+  const misleadingUnknown = parseOpenRouterModelMetadata({
+    id: OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+    pricing: { prompt: '0', completion: '0' },
+    supported_parameters: ['structured_outputs', 'reasoning'], context_length: 164_000,
+  }, OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
+  assert.equal(misleadingUnknown.verification?.status, 'UNKNOWN');
+  assert.equal(effectivePricingVerificationStatus(misleadingUnknown, 'openrouter', OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, '2026-08-07T12:00:00.000Z'), 'STALE');
+});
+
+test('openrouter: mocked metadata verification uses the exact isolated model path and no provider execution', async () => {
+  let calls = 0;
+  let url = '';
+  const verifier = new OpenRouterModelMetadataVerifier(async (input) => {
+    calls += 1;
+    url = input.toString();
+    return response(openRouterMetadata('0'));
+  }, () => new Date(NOW));
+  const pricing = await verifier.verify({
+    endpoint: 'https://openrouter.ai/api/v1',
+    modelId: OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+    credential: 'credential-not-logged',
+  });
+  assert.equal(calls, 1);
+  assert.equal(url, 'https://openrouter.ai/api/v1/model/microsoft/mai-ds-r1%3Afree');
+  assert.equal(pricing.verification?.status, 'VERIFIED_ZERO_COST');
 });
 
 test('adapters: OpenAI Responses uses native protocol shape', async () => {
@@ -387,13 +657,66 @@ test('capability probe: native reasoning control and exact structured output are
 test('adapters: Gemini uses x-goog-api-key header and never puts the key in the URL', async () => {
   let url = '';
   let headers: HeadersInit | undefined;
+  let body: JsonObject | undefined;
   const adapter = new GoogleGenerateContentAdapter(async (input, init) => {
-    url = input.toString(); headers = init?.headers;
+    url = input.toString(); headers = init?.headers; body = JSON.parse(String(init?.body)) as JsonObject;
     return response({ responseId: 'gem-1', modelVersion: 'gemini-test', candidates: [{ content: { parts: [{ text: '{"value":"ok"}' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 3, totalTokenCount: 10 } });
   });
-  assert.equal((await adapter.invoke(invocation('google-gemini'))).text, '{"value":"ok"}');
+  const request = invocation('google-gemini');
+  request.reasoningParameters = { thinkingLevel: 'HIGH' };
+  const result = await adapter.invoke(request);
+  assert.equal(result.text, '{"value":"ok"}');
+  assert.equal(result.diagnostics?.httpStatus, 200);
+  assert.deepEqual(result.diagnostics?.outputPartTypes, ['text']);
+  assert.equal(result.diagnostics?.responseCharacterLength, 14);
   assert(!url.includes('never-log-this-key'));
   assert.equal((headers as Record<string, string>)['x-goog-api-key'], 'never-log-this-key');
+  assert(body && isRecord(body.generationConfig));
+  assert.equal(body.generationConfig.responseMimeType, 'application/json');
+  assert.deepEqual(body.generationConfig.responseJsonSchema, request.policy.schema);
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'HIGH' });
+  assert(!('temperature' in body.generationConfig) && !('topP' in body.generationConfig) && !('topK' in body.generationConfig));
+  assert(!('candidateCount' in body.generationConfig));
+  assert(isRecord(body.generationConfig.thinkingConfig) && !('thinkingBudget' in body.generationConfig.thinkingConfig));
+});
+
+test('adapters: Gemini rejects unsupported JSON Schema locally without a provider call', async () => {
+  let calls = 0;
+  const adapter = new GoogleGenerateContentAdapter(async () => {
+    calls += 1;
+    return response({});
+  });
+  const request = invocation('google-gemini');
+  request.policy = { ...request.policy, schema: { type: 'string', minLength: 1 } };
+  await assert.rejects(() => adapter.invoke(request), (error: unknown) => {
+    assert(error instanceof GraphKernelError && error.code === 'MODEL_UNSUPPORTED_PARAMETER');
+    assert.equal(error.details.structuredOutputFailureClass, 'unsupported_schema');
+    assert.equal(error.details.providerCallMade, false);
+    return true;
+  });
+  assert.equal(calls, 0);
+});
+
+test('adapters: every IMPULSO Anamnesis schema fits the current Gemini JSON Schema subset', () => {
+  for (const policy of Object.values(ANAMNESIS_NODE_MODEL_POLICIES)) {
+    assert.doesNotThrow(() => assertGeminiStructuredOutputSchema(policy.schema), policy.schemaId);
+  }
+});
+
+test('adapters: Gemini selects the output text part instead of a thought part', async () => {
+  const adapter = new GoogleGenerateContentAdapter(async () => response({
+    responseId: 'gem-parts',
+    modelVersion: 'gemini-test',
+    candidates: [{
+      content: { parts: [{ thought: true, text: 'private thought summary' }, { text: '{"value":"ok"}' }] },
+      finishReason: 'STOP',
+    }],
+    usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 3, thoughtsTokenCount: 5, totalTokenCount: 15 },
+  }));
+  const result = await adapter.invoke(invocation('google-gemini'));
+  assert.equal(result.text, '{"value":"ok"}');
+  assert.deepEqual(result.diagnostics?.outputPartTypes, ['thought_text', 'text']);
+  assert.equal(result.usage.reasoningTokens, 5);
 });
 
 for (const [name, status, expected] of [
@@ -439,6 +762,33 @@ test('gateway: malformed JSON and schema violations are repaired only within the
   assert.equal(await harness.repository.spent(SCOPE, 'repair-run'), BigInt(60));
 });
 
+test('gateway: bounded repair preserves an original truncation class and validates the repaired output', async () => {
+  const harness = await gatewayHarness([
+    {
+      text: '{"value":',
+      usage: { inputTokens: 8, outputTokens: 2, reasoningTokens: 90, totalTokens: 100 },
+      finishReason: 'MAX_TOKENS',
+      diagnostics: {
+        source: 'provider_response', httpStatus: 200, candidateCount: 1, outputPartTypes: ['text'],
+        providerContentType: 'application/json', outputMimeType: 'application/json',
+        responseCharacterLength: 9, truncated: true,
+      },
+    },
+    raw({ value: 'ok' }),
+  ]);
+  const result = await harness.gateway.execute({
+    configuration: harness.configuration, policy: { ...basicPolicy(), maxRepairAttempts: 1 },
+    prompt: basicPrompt(), validate: validateValue, runId: 'truncation-repair', nodeId: 'node', profileId: 'profile',
+  });
+  assert.equal(result.output.value, 'ok');
+  assert.deepEqual(result.metadata.structuredOutputFailureClasses, ['output_truncated']);
+  assert.equal(result.metadata.providerCalls, 2);
+  assert.equal(result.metadata.schemaFailures, 1);
+  const audit = (await harness.repository.listExecutions({ scope: SCOPE, graphRunId: 'truncation-repair' }))[0];
+  assert.deepEqual(audit?.structuredOutputFailureClasses, ['output_truncated']);
+  assert.equal(audit?.outputSchemaValid, true);
+});
+
 test('gateway: bounded repair fails safely and never switches to deterministic output', async () => {
   const harness = await gatewayHarness([
     { text: '{bad', usage: {} },
@@ -447,8 +797,42 @@ test('gateway: bounded repair fails safely and never switches to deterministic o
   await assert.rejects(() => harness.gateway.execute({
     configuration: harness.configuration, policy: { ...basicPolicy(), maxRepairAttempts: 1 },
     prompt: basicPrompt(), validate: validateValue, runId: 'failed-repair', nodeId: 'node', profileId: 'profile',
-  }), code('MODEL_SCHEMA_VIOLATION'));
+  }), code('MODEL_STRUCTURED_OUTPUT_SCHEMA_VIOLATION'));
   assert.equal(harness.adapter.calls.length, 2);
+});
+
+test('paid policy: unknown or paid execution is blocked before provider transmission without exact opt-in', async () => {
+  const harness = await gatewayHarness([raw({ value: 'must-not-run' })]);
+  await assert.rejects(() => harness.gateway.execute({
+    configuration: { ...harness.configuration, paidExecutionApproval: undefined },
+    policy: basicPolicy(), prompt: basicPrompt(), validate: validateValue,
+    runId: 'paid-opt-in-required', nodeId: 'node', profileId: 'profile',
+  }), code('MODEL_CONFIGURATION'));
+  assert.equal(harness.adapter.calls.length, 0);
+});
+
+test('paid policy: current provider/model-bound zero-price verification needs no paid activation', async () => {
+  const pricing: ModelConfiguration['pricing'] = {
+    state: 'configured', currency: 'USD',
+    inputMicrosPerMillionTokens: BigInt(0), outputMicrosPerMillionTokens: BigInt(0),
+    requestMicrosPerRequest: BigInt(0), reasoningMicrosPerMillionTokens: BigInt(0),
+    cachedInputReadMicrosPerMillionTokens: BigInt(0), cachedInputWriteMicrosPerMillionTokens: BigInt(0),
+    verification: {
+      providerId: 'custom-openai-compatible', modelId: 'test-model', source: 'mock-runtime-provider-metadata',
+      verifiedAt: NOW, expiresAt: FUTURE, status: 'VERIFIED_ZERO_COST', zeroCostEligible: true,
+      existence: 'VERIFIED', reachability: 'REACHABLE', supportedParameters: ['response_format'],
+      contextWindowTokens: 128_000, zdrEligibility: 'UNKNOWN',
+    },
+  };
+  const harness = await gatewayHarness([raw({ value: 'zero-ok' })], pricing);
+  const result = await harness.gateway.execute({
+    configuration: { ...harness.configuration, paidExecutionApproval: undefined },
+    policy: basicPolicy(), prompt: basicPrompt(), validate: validateValue,
+    runId: 'verified-zero', nodeId: 'node', profileId: 'profile',
+  });
+  assert.equal(result.output.value, 'zero-ok');
+  assert.equal(result.metadata.estimatedCostMicros, BigInt(0));
+  assert.equal(harness.adapter.calls.length, 1);
 });
 
 test('gateway: unknown pricing is explicit and reported usage reconciles ahead of estimates', async () => {
@@ -481,6 +865,7 @@ test('gateway: configured pricing survives configuration and produces an exact p
 
 test('cost: exact integer micros accounting, unknown pricing, warning, and hard stop', async () => {
   assert.equal(estimateCostMicros({ state: 'configured', currency: 'USD', inputMicrosPerMillionTokens: BigInt(1_000_000), outputMicrosPerMillionTokens: BigInt(2_000_000) }, 3, 4), BigInt(11));
+  assert.equal(estimateCostMicros({ state: 'configured', currency: 'USD', inputMicrosPerMillionTokens: BigInt(0), outputMicrosPerMillionTokens: BigInt(0), requestMicrosPerRequest: BigInt(17) }, 3, 4), BigInt(17));
   assert.equal(estimateCostMicros({ state: 'unknown', currency: 'USD' }, 3, 4), undefined);
   assert.deepEqual(reconcileCost(BigInt(10), BigInt(12)), { costMicros: BigInt(12), source: 'reported' });
   const ledger = new ExactMicrosBudgetLedger();
@@ -504,7 +889,7 @@ test('cost: gateway exposes the configured run warning threshold in safe metadat
     { text: '{"value":"ok"}', usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2, reportedCostMicros: BigInt(80) } },
   ]);
   const result = await harness.gateway.execute({
-    configuration: { ...harness.configuration, perRunSpendingLimitMicros: BigInt(100), warningThresholdBps: 8_000 },
+    configuration: approvePaidExecution({ ...harness.configuration, perRunSpendingLimitMicros: BigInt(100), warningThresholdBps: 8_000 }),
     policy: basicPolicy(), prompt: basicPrompt(), validate: validateValue,
     runId: 'warning-run', nodeId: 'node', profileId: 'profile',
   });
@@ -516,7 +901,7 @@ test('cost: provider-reported overrun is accounted before the gateway hard-stops
     { text: '{"value":"discarded"}', usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2, reportedCostMicros: BigInt(101) } },
   ]);
   await assert.rejects(() => harness.gateway.execute({
-    configuration: { ...harness.configuration, perRunSpendingLimitMicros: BigInt(100) },
+    configuration: approvePaidExecution({ ...harness.configuration, perRunSpendingLimitMicros: BigInt(100) }),
     policy: basicPolicy(), prompt: basicPrompt(), validate: validateValue,
     runId: 'reported-overrun', nodeId: 'node', profileId: 'profile',
   }), code('MODEL_BUDGET'));
@@ -609,7 +994,7 @@ test('security: unsupported evidence references and assertions are rejected', as
     session: sessionRecord(),
     question: { id: 'q', tenantId: SCOPE.tenantId, profileId: 'profile-1', sessionId: 'session-1', graphRunId: 'run-1', ordinal: 1, text: 'x', rationale: 'x', targetDimensions: ['purpose'], isClarification: false, basedOnEvidenceIds: [], createdAt: NOW },
     turn: turnRecord('Respuesta real.'),
-  }), code('MODEL_SCHEMA_VIOLATION'));
+  }), code('MODEL_STRUCTURED_OUTPUT_SCHEMA_VIOLATION'));
 });
 
 test('anamnesis: a real-provider failure never silently falls back to deterministic capabilities', async () => {
@@ -617,7 +1002,7 @@ test('anamnesis: a real-provider failure never silently falls back to determinis
   const deterministic = new DeterministicAnamnesisCapabilities(new CryptoProfileAnamnesisIdFactory(), () => NOW);
   const service = { getInternal: async () => harness.configuration } as never;
   const capabilitiesSet = new ConfiguredAnamnesisCapabilities(service, harness.gateway, deterministic, new CryptoProfileAnamnesisIdFactory(), () => NOW, true);
-  await assert.rejects(() => capabilitiesSet.generateQuestion({ profile: profileRecord(), session: sessionRecord(), hypotheses: [], gaps: [], contradictions: [], evidence: [] }), code('MODEL_MALFORMED_OUTPUT'));
+  await assert.rejects(() => capabilitiesSet.generateQuestion({ profile: profileRecord(), session: sessionRecord(), hypotheses: [], gaps: [], contradictions: [], evidence: [] }), code('MODEL_STRUCTURED_OUTPUT_INVALID_JSON'));
   assert.equal(harness.adapter.calls.length, 2);
 });
 
@@ -704,12 +1089,14 @@ async function gatewayHarness(
   const registry = new DefaultModelCapabilityRegistry();
   registry.registerModel({ ...modelRegistration(), pricing });
   const probe = probeResult();
-  registry.recordProbe(probe);
+  registry.recordProbe(SCOPE, probe);
   const repository = new InMemoryModelGatewayRepository();
   const vault = new ServerSecretVault(repository);
   await vault.store({ scope: SCOPE, providerId: 'custom-openai-compatible', credentialId: 'credential-test', secret: 'never-log-this-key', storageMode: 'session', now: NOW });
   const config = configuration(probe, pricing);
-  const gateway = new DefaultModelGateway(providers, registry, vault, repository, new ReasoningPolicy(), () => NOW);
+  const gateway = new DefaultModelGateway(
+    providers, registry, vault, repository, new ReasoningPolicy(), () => NOW, repository, 'runtime-model-tests',
+  );
   return { adapter, providers, registry, repository, vault, configuration: config, gateway };
 }
 
@@ -742,7 +1129,8 @@ function capabilities(overrides: Partial<ModelCapabilities> = {}): ModelCapabili
 function probeResult(overrides: Partial<ModelCapabilities> = {}): CapabilityProbeResult {
   return {
     providerId: 'custom-openai-compatible', modelId: 'test-model', endpoint: ENDPOINT, passed: true,
-    checkedAt: NOW, expiresAt: FUTURE, capabilities: capabilities(overrides), checks: [], latencyMs: 10,
+    checkedAt: NOW, expiresAt: FUTURE, capabilities: capabilities(overrides),
+    checks: [{ name: 'schema_round_trip', passed: true, detail: 'Synthetic schema passed.' }], latencyMs: 10,
   };
 }
 
@@ -750,12 +1138,23 @@ function configuration(
   probe = probeResult(),
   pricing: ModelConfiguration['pricing'] = { state: 'unknown', currency: 'USD' },
 ): ModelConfiguration {
-  return {
+  const value: ModelConfiguration = {
     ...SCOPE, providerId: 'custom-openai-compatible', credentialId: 'credential-test', endpoint: ENDPOINT,
     modelId: 'test-model', reasoningLevel: 'balanced', perRunSpendingLimitMicros: BigInt(5_000_000),
     warningThresholdBps: 8_000, pricing,
     enabled: true, fallback: disabledFallback(), latestProbe: probe,
     lastSuccessfulTestAt: NOW, createdAt: NOW, updatedAt: NOW,
+  };
+  return {
+    ...value,
+    paidExecutionApproval: {
+      providerId: value.providerId,
+      modelId: value.modelId,
+      reasoningLevel: value.reasoningLevel,
+      pricingFingerprint: pricingApprovalFingerprint(pricing),
+      perRunSpendingLimitMicros: value.perRunSpendingLimitMicros,
+      acknowledgedAt: NOW,
+    },
   };
 }
 
@@ -790,6 +1189,69 @@ function response(value: unknown) { return new Response(JSON.stringify(value), {
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
 function keyring(byte: number) { return { current: { id: `key-${byte}`, key: new Uint8Array(32).fill(byte) }, previous: [] }; }
 function code(expected: string) { return (error: unknown) => error instanceof GraphKernelError && error.code === expected; }
+
+function openRouterMetadata(
+  defaultPrice: string,
+  overrides: Partial<Record<'prompt' | 'completion' | 'request' | 'internal_reasoning' | 'input_cache_read' | 'input_cache_write', string>> = {},
+  modelId = OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+) {
+  return {
+    id: modelId,
+    context_length: 164_000,
+    supported_parameters: ['structured_outputs', 'response_format', 'reasoning', 'include_reasoning'],
+    pricing: {
+      prompt: defaultPrice,
+      completion: defaultPrice,
+      request: defaultPrice,
+      internal_reasoning: defaultPrice,
+      input_cache_read: defaultPrice,
+      input_cache_write: defaultPrice,
+      ...overrides,
+    },
+  };
+}
+
+function openRouterConfiguration(
+  pricing: ModelConfiguration['pricing'],
+  capabilityOverrides: Partial<ModelCapabilities> = {},
+  modelId = OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+): ModelConfiguration {
+  const probe: CapabilityProbeResult = {
+    ...probeResult(capabilityOverrides),
+    providerId: 'openrouter',
+    modelId,
+    endpoint: 'https://openrouter.ai/api/v1',
+    capabilities: capabilities(capabilityOverrides),
+  };
+  return {
+    ...configuration(),
+    providerId: 'openrouter',
+    modelId,
+    credentialId: 'credential-openrouter',
+    endpoint: undefined,
+    reasoningLevel: 'economy',
+    pricing,
+    paidExecutionApproval: undefined,
+    fallback: disabledFallback(),
+    latestProbe: probe,
+    lastSuccessfulLiveSmokeAt: undefined,
+    liveSmokeFingerprint: undefined,
+  };
+}
+
+function approvePaidExecution(value: ModelConfiguration): ModelConfiguration {
+  return {
+    ...value,
+    paidExecutionApproval: {
+      providerId: value.providerId,
+      modelId: value.modelId,
+      reasoningLevel: value.reasoningLevel,
+      pricingFingerprint: pricingApprovalFingerprint(value.pricing),
+      perRunSpendingLimitMicros: value.perRunSpendingLimitMicros,
+      acknowledgedAt: NOW,
+    },
+  };
+}
 
 function profileRecord(): ProfileRecord {
   return {

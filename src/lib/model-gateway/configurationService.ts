@@ -1,4 +1,10 @@
 import { GraphKernelError } from '../graph-kernel';
+import { paidExecutionApprovalMatches, pricingApprovalFingerprint } from './defaultPolicy';
+import {
+  effectivePricingVerificationStatus,
+  OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+  OpenRouterModelMetadataVerifier,
+} from './openRouter';
 import { resolveProviderEndpoint } from './registry';
 import type {
   CredentialScope,
@@ -24,6 +30,7 @@ export class ModelConfigurationService {
     private readonly capabilities: ModelCapabilityRegistry,
     private readonly probe: ModelCapabilityProbe,
     private readonly now: () => string = () => new Date().toISOString(),
+    private readonly openRouterMetadata?: OpenRouterModelMetadataVerifier,
   ) {}
 
   async saveCredential(input: {
@@ -58,6 +65,7 @@ export class ModelConfigurationService {
     fallback?: ExplicitFallbackPolicy;
     pricing?: ModelPricing;
     unknownPricingAcknowledged?: boolean;
+    paidExecutionAcknowledged?: boolean;
   }): Promise<SafeModelConfiguration> {
     const preset = this.providers.getPreset(input.providerId);
     const endpoint = resolveProviderEndpoint(preset, input.endpoint);
@@ -95,6 +103,10 @@ export class ModelConfigurationService {
       resolveProviderEndpoint(preset, existing.endpoint) === endpoint &&
       existing.perRunSpendingLimitMicros === input.perRunSpendingLimitMicros &&
       JSON.stringify(pricingForFingerprint(existing.pricing)) === JSON.stringify(pricingForFingerprint(pricing));
+    const retainedPaidApproval = retainsLiveSmoke && existing?.paidExecutionApproval &&
+      existing.paidExecutionApproval.pricingFingerprint === pricingApprovalFingerprint(pricing)
+      ? existing.paidExecutionApproval
+      : undefined;
     const configuration: ModelConfiguration = {
       ...input.scope,
       providerId: input.providerId,
@@ -108,6 +120,14 @@ export class ModelConfigurationService {
       unknownPricingAcknowledgedAt: pricing.state === 'configured'
         ? undefined
         : input.unknownPricingAcknowledged ? now : retainsLiveSmoke ? existing?.unknownPricingAcknowledgedAt : undefined,
+      paidExecutionApproval: input.paidExecutionAcknowledged ? {
+        providerId: input.providerId,
+        modelId: input.modelId,
+        reasoningLevel: input.reasoningLevel,
+        pricingFingerprint: pricingApprovalFingerprint(pricing),
+        perRunSpendingLimitMicros: input.perRunSpendingLimitMicros,
+        acknowledgedAt: now,
+      } : retainedPaidApproval,
       enabled: input.enabled ?? true,
       fallback,
       latestProbe: existing?.providerId === input.providerId && existing.modelId === input.modelId &&
@@ -122,17 +142,64 @@ export class ModelConfigurationService {
   }
 
   async testConnection(scope: CredentialScope) {
-    const configuration = await this.requireConfiguration(scope);
+    let configuration = await this.requireConfiguration(scope);
     const preset = this.providers.getPreset(configuration.providerId);
     const endpoint = resolveProviderEndpoint(preset, configuration.endpoint);
     const credential = await this.vault.resolve(scope, configuration.credentialId);
+    if (configuration.providerId === 'openrouter') {
+      if (!this.openRouterMetadata) {
+        throw new GraphKernelError('MODEL_PRICING_METADATA_UNAVAILABLE', 'OpenRouter pricing verifier is unavailable');
+      }
+      const pricing = await this.openRouterMetadata.verify({
+        endpoint,
+        modelId: configuration.modelId,
+        credential,
+      });
+      configuration = await this.configurations.save({
+        ...configuration,
+        pricing,
+        latestProbe: undefined,
+        lastSuccessfulTestAt: undefined,
+        lastSuccessfulLiveSmokeAt: undefined,
+        liveSmokeFingerprint: undefined,
+        updatedAt: this.now(),
+      });
+      const pricingStatus = effectivePricingVerificationStatus(
+        pricing,
+        configuration.providerId,
+        configuration.modelId,
+        this.now(),
+      );
+      if (configuration.modelId === OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL && pricingStatus !== 'VERIFIED_ZERO_COST') {
+        throw new GraphKernelError(
+          'DEFAULT_ZERO_COST_MODEL_UNAVAILABLE',
+          'Modelo gratuito predeterminado no disponible actualmente.',
+          false,
+          { pricingStatus },
+        );
+      }
+      if (pricingStatus !== 'VERIFIED_ZERO_COST' && !paidExecutionApprovalMatches({
+        configuration,
+        providerId: configuration.providerId,
+        modelId: configuration.modelId,
+        reasoningLevel: configuration.reasoningLevel,
+        pricing,
+      })) {
+        throw new GraphKernelError(
+          'MODEL_PAID_EXECUTION_OPT_IN_REQUIRED',
+          'Known or potentially paid pricing requires a fresh explicit activation before the capability probe',
+          false,
+          { pricingStatus },
+        );
+      }
+    }
     const result = await this.probe.probe({
       providerId: configuration.providerId,
       modelId: configuration.modelId,
       endpoint,
       credential,
     });
-    this.capabilities.recordProbe(result);
+    this.capabilities.recordProbe(scope, result);
     const now = this.now();
     await this.vault.updateVerification(scope, configuration.credentialId, result.passed ? 'verified' : 'failed', now);
     const updated = await this.configurations.save({
@@ -165,6 +232,7 @@ export class ModelConfigurationService {
         protocol: preset.protocol,
         compatibility: preset.compatibility,
         baseUrl: preset.baseUrl,
+        credentialOwner: preset.credentialOwner,
         defaultModels: preset.defaultModels,
         notes: preset.notes,
       })),
@@ -221,6 +289,10 @@ export function modelConfigurationFingerprint(value: ModelConfiguration): string
     value.warningThresholdBps.toString(),
     JSON.stringify(pricingForFingerprint(value.pricing)),
     value.unknownPricingAcknowledgedAt ?? 'pricing-not-acknowledged',
+    value.paidExecutionApproval ? JSON.stringify({
+      ...value.paidExecutionApproval,
+      perRunSpendingLimitMicros: value.paidExecutionApproval.perRunSpendingLimitMicros.toString(),
+    }) : 'paid-execution-not-approved',
     JSON.stringify({
       enabled: value.fallback.enabled,
       routes: value.fallback.routes,
@@ -234,13 +306,7 @@ export function modelConfigurationFingerprint(value: ModelConfiguration): string
 }
 
 function pricingForFingerprint(value: ModelPricing) {
-  return {
-    state: value.state,
-    input: value.inputMicrosPerMillionTokens?.toString(),
-    output: value.outputMicrosPerMillionTokens?.toString(),
-    effectiveAt: value.effectiveAt,
-    source: value.source,
-  };
+  return pricingApprovalFingerprint(value);
 }
 
 export function safeConfiguration(value: ModelConfiguration): SafeModelConfiguration {
@@ -257,7 +323,19 @@ export function safeConfiguration(value: ModelConfiguration): SafeModelConfigura
       ...value.pricing,
       inputMicrosPerMillionTokens: value.pricing.inputMicrosPerMillionTokens?.toString(),
       outputMicrosPerMillionTokens: value.pricing.outputMicrosPerMillionTokens?.toString(),
+      requestMicrosPerRequest: value.pricing.requestMicrosPerRequest?.toString(),
+      reasoningMicrosPerMillionTokens: value.pricing.reasoningMicrosPerMillionTokens?.toString(),
+      cachedInputReadMicrosPerMillionTokens: value.pricing.cachedInputReadMicrosPerMillionTokens?.toString(),
+      cachedInputWriteMicrosPerMillionTokens: value.pricing.cachedInputWriteMicrosPerMillionTokens?.toString(),
+      verification: value.pricing.verification ? {
+        ...value.pricing.verification,
+        supportedParameters: [...value.pricing.verification.supportedParameters],
+      } : undefined,
     },
+    paidExecutionApproval: value.paidExecutionApproval ? {
+      ...value.paidExecutionApproval,
+      perRunSpendingLimitMicros: value.paidExecutionApproval.perRunSpendingLimitMicros.toString(),
+    } : undefined,
   };
 }
 
@@ -313,5 +391,22 @@ function validatePricing(value: ModelPricing): void {
     }
     validateMicros(value.inputMicrosPerMillionTokens);
     validateMicros(value.outputMicrosPerMillionTokens);
+  }
+  for (const amount of [
+    value.requestMicrosPerRequest,
+    value.reasoningMicrosPerMillionTokens,
+    value.cachedInputReadMicrosPerMillionTokens,
+    value.cachedInputWriteMicrosPerMillionTokens,
+  ]) {
+    if (amount !== undefined) validateMicros(amount);
+  }
+  if (value.verification) {
+    if (value.verification.providerId === undefined || !value.verification.modelId ||
+      !['VERIFIED_ZERO_COST', 'PAID', 'UNKNOWN', 'STALE'].includes(value.verification.status) ||
+      !Number.isFinite(Date.parse(value.verification.verifiedAt)) ||
+      !Number.isFinite(Date.parse(value.verification.expiresAt)) ||
+      value.verification.supportedParameters.some((item) => typeof item !== 'string')) {
+      throw new GraphKernelError('INVALID_MODEL_PRICING', 'Pricing verification metadata is invalid');
+    }
   }
 }

@@ -58,6 +58,20 @@ const liveValidationMigrationPath = path.join(
   'profile-anamnesis',
   '0005_p3_ai_002_live_validation.sql',
 );
+const providerDiagnosticsMigrationPath = path.join(
+  process.cwd(),
+  'db',
+  'migrations',
+  'profile-anamnesis',
+  '0006_p3_ai_002_provider_diagnostics.sql',
+);
+const zeroCostPolicyMigrationPath = path.join(
+  process.cwd(),
+  'db',
+  'migrations',
+  'profile-anamnesis',
+  '0007_p3_ai_002a_zero_cost_policy.sql',
+);
 const sql = fs.readFileSync(migrationPath, 'utf8');
 const adapter = fs.readFileSync(adapterPath, 'utf8');
 const operationalSql = fs.readFileSync(operationalMigrationPath, 'utf8');
@@ -66,6 +80,8 @@ const operationalStore = fs.readFileSync(operationalStorePath, 'utf8');
 const runtime = fs.readFileSync(runtimePath, 'utf8');
 const modelGatewaySql = fs.readFileSync(modelGatewayMigrationPath, 'utf8');
 const liveValidationSql = fs.readFileSync(liveValidationMigrationPath, 'utf8');
+const providerDiagnosticsSql = fs.readFileSync(providerDiagnosticsMigrationPath, 'utf8');
+const zeroCostPolicySql = fs.readFileSync(zeroCostPolicyMigrationPath, 'utf8');
 
 assert.match(sql, /CREATE TABLE profile_anamnesis_documents \(/);
 assert.match(sql, /tenant_id text PRIMARY KEY/);
@@ -110,5 +126,14 @@ assert.match(liveValidationSql, /reasoning_tokens integer/);
 assert.match(liveValidationSql, /estimated_cost_micros numeric\(20,0\)/);
 assert.match(liveValidationSql, /provider_latency_ms integer NOT NULL/);
 assert.doesNotMatch(liveValidationSql, /prompt_json|output_json|credential_id|secret|ciphertext/);
+assert.match(providerDiagnosticsSql, /structured_output_failure_classes_json/);
+assert.match(providerDiagnosticsSql, /finish_reason text/);
+assert.match(providerDiagnosticsSql, /response_character_length integer/);
+assert.match(providerDiagnosticsSql, /output_part_types_json jsonb/);
+assert.doesNotMatch(providerDiagnosticsSql, /prompt_text|response_text|credential_id|api_key|authorization_header/i);
+assert.match(zeroCostPolicySql, /paid_execution_approval_json jsonb/);
+assert.match(zeroCostPolicySql, /upstream_provider text/);
+assert.match(zeroCostPolicySql, /routing_metadata_json jsonb/);
+assert.doesNotMatch(zeroCostPolicySql, /prompt_text|response_text|credential_id|api_key|authorization_header/i);
 
 console.log('[PASS] migration validation: Phase 3 aggregate, operational stores, BYOK persistence, and safe P3-AI-002 live audit persistence are explicit');

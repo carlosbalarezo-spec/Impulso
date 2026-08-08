@@ -1,4 +1,9 @@
 import { GraphKernelError, isJsonObject, type JsonObject } from '../graph-kernel';
+import {
+  OPENROUTER_REQUEST_POLICY,
+  openRouterUsage,
+  safeOpenRouterRoutingMetadata,
+} from './openRouter';
 import type {
   ModelInvocationRequest,
   ModelProviderAdapter,
@@ -8,6 +13,12 @@ import type {
 } from './types';
 
 export type ModelHttpClient = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+interface ModelHttpResponse {
+  body: JsonObject;
+  httpStatus: number;
+  contentType?: string;
+}
 
 abstract class HttpModelAdapter implements ModelProviderAdapter {
   abstract readonly protocol: ProviderProtocol;
@@ -21,7 +32,7 @@ abstract class HttpModelAdapter implements ModelProviderAdapter {
     url: string,
     headers: Record<string, string>,
     body: JsonObject,
-  ): Promise<JsonObject> {
+  ): Promise<ModelHttpResponse> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort('timeout'), request.policy.timeoutMs);
     const abort = () => controller.abort(request.signal?.reason);
@@ -35,8 +46,20 @@ abstract class HttpModelAdapter implements ModelProviderAdapter {
       });
       if (!response.ok) throw providerHttpError(response.status);
       const value = await response.json() as unknown;
-      if (!isJsonObject(value)) throw modelError('malformed_output', 'Provider returned a malformed response envelope');
-      return value;
+      if (!isJsonObject(value)) {
+        const providerContentType = response.headers.get('content-type') ?? undefined;
+        throw modelError('malformed_output', 'Provider returned a malformed response envelope', false, {
+          httpStatus: response.status,
+          ...(providerContentType ? { providerContentType } : {}),
+          providerCallMade: true,
+          structuredOutputFailureClass: 'other',
+        });
+      }
+      return {
+        body: value,
+        httpStatus: response.status,
+        contentType: response.headers.get('content-type') ?? undefined,
+      };
     } catch (error) {
       if (error instanceof GraphKernelError) throw error;
       if (controller.signal.aborted) throw modelError('timeout', 'Model request timed out', true);
@@ -70,9 +93,10 @@ export class OpenAIResponsesAdapter extends HttpModelAdapter {
       max_output_tokens: request.policy.maximumOutputTokens,
     };
     if (Object.keys(request.reasoningParameters).length > 0) body.reasoning = request.reasoningParameters;
-    const response = await this.post(request, `${request.endpoint}/responses`, {
+    const envelope = await this.post(request, `${request.endpoint}/responses`, {
       authorization: `Bearer ${request.credential}`,
     }, body);
+    const response = envelope.body;
     const text = stringValue(response.output_text) ?? openAiOutputText(response.output);
     if (!text) throw modelError('malformed_output', 'OpenAI response did not contain structured text');
     return {
@@ -105,10 +129,11 @@ export class AnthropicMessagesAdapter extends HttpModelAdapter {
         budget_tokens: Math.min(budgetTokens, request.policy.maximumOutputTokens - 1),
       };
     }
-    const response = await this.post(request, `${request.endpoint}/messages`, {
+    const envelope = await this.post(request, `${request.endpoint}/messages`, {
       'x-api-key': request.credential,
       'anthropic-version': '2023-06-01',
     }, body);
+    const response = envelope.body;
     const content = Array.isArray(response.content) ? response.content : [];
     const text = content
       .filter(isJsonObject)
@@ -136,6 +161,7 @@ export class GoogleGenerateContentAdapter extends HttpModelAdapter {
   readonly protocol = 'google-generate-content' as const;
 
   async invoke<T>(request: ModelInvocationRequest<T>): Promise<RawModelResult> {
+    assertGeminiStructuredOutputSchema(request.policy.schema);
     const generationConfig: JsonObject = {
       responseMimeType: 'application/json',
       responseJsonSchema: request.policy.schema,
@@ -149,20 +175,38 @@ export class GoogleGenerateContentAdapter extends HttpModelAdapter {
       generationConfig,
     };
     const model = encodeURIComponent(request.modelId);
-    const response = await this.post(request, `${request.endpoint}/models/${model}:generateContent`, {
+    const envelope = await this.post(request, `${request.endpoint}/models/${model}:generateContent`, {
       'x-goog-api-key': request.credential,
     }, body);
+    const response = envelope.body;
     const candidates = Array.isArray(response.candidates) ? response.candidates : [];
     const first = candidates.find(isJsonObject);
     const content = first && isJsonObject(first.content) ? first.content : undefined;
     const parts = content && Array.isArray(content.parts) ? content.parts : [];
-    const text = parts.filter(isJsonObject).find((item) => typeof item.text === 'string')?.text;
-    if (typeof text !== 'string') throw modelError('malformed_output', 'Gemini response did not contain structured text');
+    const jsonParts = parts.filter(isJsonObject);
+    const outputPartTypes = jsonParts.map(geminiPartType);
+    const textPart = jsonParts.find((item) => item.thought !== true && typeof item.text === 'string');
+    const text = textPart ? stringValue(textPart.text) : undefined;
+    const finishReason = first ? stringValue(first.finishReason) : undefined;
+    const wrongPart = typeof text !== 'string' && jsonParts.some((item) => item.thought === true && typeof item.text === 'string');
+    const diagnostics = {
+      source: 'provider_response' as const,
+      httpStatus: envelope.httpStatus,
+      candidateCount: candidates.length,
+      outputPartTypes,
+      providerContentType: envelope.contentType,
+      outputMimeType: 'application/json',
+      responseCharacterLength: typeof text === 'string' ? text.length : 0,
+      truncated: finishReason === 'MAX_TOKENS',
+      ...(typeof text !== 'string' ? {
+        structuredOutputFailureClass: wrongPart ? 'wrong_response_part' as const : 'missing_structured_output' as const,
+      } : {}),
+    };
     const usage = isJsonObject(response.usageMetadata) ? response.usageMetadata : {};
     const inputTokens = numberValue(usage.promptTokenCount);
     const outputTokens = numberValue(usage.candidatesTokenCount);
     return {
-      text,
+      text: text ?? '',
       usage: tokenUsage(
         inputTokens,
         outputTokens,
@@ -172,7 +216,8 @@ export class GoogleGenerateContentAdapter extends HttpModelAdapter {
       ),
       providerRequestId: stringValue(response.responseId),
       providerModel: stringValue(response.modelVersion),
-      finishReason: first ? stringValue(first.finishReason) : undefined,
+      finishReason,
+      diagnostics,
     };
   }
 }
@@ -181,6 +226,7 @@ export class OpenAICompatibleAdapter extends HttpModelAdapter {
   readonly protocol = 'openai-compatible' as const;
 
   async invoke<T>(request: ModelInvocationRequest<T>): Promise<RawModelResult> {
+    const openRouter = request.providerId === 'openrouter';
     const body: JsonObject = {
       model: request.modelId,
       messages: [
@@ -195,23 +241,48 @@ export class OpenAICompatibleAdapter extends HttpModelAdapter {
           schema: request.policy.schema,
         },
       },
-      max_tokens: request.policy.maximumOutputTokens,
       stream: false,
     };
-    const response = await this.post(request, `${request.endpoint}/chat/completions`, {
+    if (openRouter) {
+      body.max_completion_tokens = request.policy.maximumOutputTokens;
+      body.provider = { ...OPENROUTER_REQUEST_POLICY };
+    } else {
+      body.max_tokens = request.policy.maximumOutputTokens;
+    }
+    if (Object.keys(request.reasoningParameters).length > 0) body.reasoning = request.reasoningParameters;
+    const envelope = await this.post(request, `${request.endpoint}/chat/completions`, {
       authorization: `Bearer ${request.credential}`,
+      ...(openRouter ? { 'X-OpenRouter-Metadata': 'enabled' } : {}),
     }, body);
+    const response = envelope.body;
     const choices = Array.isArray(response.choices) ? response.choices : [];
     const first = choices.find(isJsonObject);
     const message = first && isJsonObject(first.message) ? first.message : undefined;
     const text = message ? stringValue(message.content) : undefined;
     if (!text) throw modelError('malformed_output', 'Compatible response did not contain structured text');
+    const finishReason = first ? stringValue(first.finish_reason) : undefined;
+    const routing = openRouter ? safeOpenRouterRoutingMetadata(response) : {};
+    const compatibleUsage = openAiUsage(response.usage);
+    const reportedUsage = openRouter ? openRouterUsage(response.usage) : {};
     return {
       text,
-      usage: openAiUsage(response.usage),
+      usage: { ...compatibleUsage, ...reportedUsage },
       providerRequestId: stringValue(response.id),
       providerModel: stringValue(response.model),
-      finishReason: first ? stringValue(first.finish_reason) : undefined,
+      finishReason,
+      ...(openRouter ? {
+        diagnostics: {
+          source: 'provider_response' as const,
+          httpStatus: envelope.httpStatus,
+          candidateCount: choices.length,
+          outputPartTypes: ['text'],
+          providerContentType: envelope.contentType,
+          outputMimeType: 'application/json',
+          responseCharacterLength: text.length,
+          truncated: finishReason === 'length' || finishReason === 'max_tokens',
+          ...routing,
+        },
+      } : {}),
     };
   }
 }
@@ -226,11 +297,17 @@ export function createDefaultModelAdapters(http: ModelHttpClient = fetch): Model
 }
 
 function providerHttpError(status: number): GraphKernelError {
-  if (status === 401 || status === 403) return modelError('authentication', 'Model provider authentication failed');
-  if (status === 408 || status === 504) return modelError('timeout', 'Model provider timed out', true);
-  if (status === 429) return modelError('rate_limit', 'Model provider rate limit reached', true);
-  if (status === 400 || status === 422) return modelError('unsupported_parameter', 'Model provider rejected the validated request parameters');
-  return modelError('provider', `Model provider returned HTTP ${status}`, status >= 500);
+  const details = { httpStatus: status, providerCallMade: true };
+  if (status === 401 || status === 403) return modelError('authentication', 'Model provider authentication failed', false, details);
+  if (status === 408 || status === 504) return modelError('timeout', 'Model provider timed out', true, details);
+  if (status === 429) return modelError('rate_limit', 'Model provider rate limit reached', true, details);
+  if (status === 400 || status === 422) {
+    return modelError('unsupported_parameter', 'Model provider rejected the validated request parameters', false, {
+      ...details,
+      structuredOutputFailureClass: 'other',
+    });
+  }
+  return modelError('provider', `Model provider returned HTTP ${status}`, status >= 500, details);
 }
 
 export function modelError(
@@ -258,6 +335,57 @@ function untrustedEnvelope(value: unknown): string {
 
 function schemaName(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'structured_output';
+}
+
+const GEMINI_JSON_SCHEMA_KEYWORDS = new Set([
+  '$id', '$defs', '$ref', '$anchor', 'type', 'format', 'title', 'description', 'enum',
+  'items', 'prefixItems', 'minItems', 'maxItems', 'minimum', 'maximum', 'anyOf', 'oneOf',
+  'properties', 'additionalProperties', 'required', 'propertyOrdering',
+]);
+
+export function assertGeminiStructuredOutputSchema(schema: JsonObject): void {
+  visitGeminiSchema(schema, '$');
+}
+
+function visitGeminiSchema(schema: JsonObject, path: string): void {
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (!GEMINI_JSON_SCHEMA_KEYWORDS.has(keyword)) {
+      throw modelError('unsupported_parameter', 'IMPULSO schema uses a JSON Schema keyword unsupported by Gemini', false, {
+        providerCallMade: false,
+        structuredOutputFailureClass: 'unsupported_schema',
+        schemaKeyword: keyword,
+        schemaPath: path,
+      });
+    }
+    if (keyword === '$defs' || keyword === 'properties') {
+      if (!isJsonObject(value)) continue;
+      for (const [name, child] of Object.entries(value)) {
+        if (isJsonObject(child)) visitGeminiSchema(child, `${path}.${keyword}.${name}`);
+      }
+      continue;
+    }
+    if (keyword === 'items' || keyword === 'additionalProperties') {
+      if (isJsonObject(value)) visitGeminiSchema(value, `${path}.${keyword}`);
+      continue;
+    }
+    if (keyword === 'prefixItems' || keyword === 'anyOf' || keyword === 'oneOf') {
+      if (!Array.isArray(value)) continue;
+      value.forEach((child, index) => {
+        if (isJsonObject(child)) visitGeminiSchema(child, `${path}.${keyword}[${index}]`);
+      });
+    }
+  }
+}
+
+function geminiPartType(part: JsonObject): string {
+  if (part.thought === true && typeof part.text === 'string') return 'thought_text';
+  if (typeof part.text === 'string') return 'text';
+  if (isJsonObject(part.inlineData)) return 'inline_data';
+  if (isJsonObject(part.functionCall)) return 'function_call';
+  if (isJsonObject(part.functionResponse)) return 'function_response';
+  if (isJsonObject(part.executableCode)) return 'executable_code';
+  if (isJsonObject(part.codeExecutionResult)) return 'code_execution_result';
+  return 'unknown';
 }
 
 function openAiOutputText(value: unknown): string | undefined {

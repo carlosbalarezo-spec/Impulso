@@ -70,6 +70,7 @@ export async function POST(request: NextRequest) {
           warningThresholdBps: body.warningThresholdBps === undefined ? 8_000 : parseBasisPoints(body.warningThresholdBps),
           pricing: parsePricing(body.pricing),
           unknownPricingAcknowledged: body.unknownPricingAcknowledged === true,
+          paidExecutionAcknowledged: body.paidExecutionAcknowledged === true,
           enabled: true,
           fallback,
         });
@@ -97,6 +98,7 @@ export async function POST(request: NextRequest) {
 
 async function safeStatus(runtimeValue: Awaited<ReturnType<typeof getModelGatewayServerRuntime>>, actor: { tenantId: string; userId: string }) {
   const status = await runtimeValue.configurations.status(actor);
+  const internalConfiguration = await runtimeValue.configurations.getInternal(actor);
   const probe = status.configuration?.latestProbe;
   const eligibility = Object.entries(ANAMNESIS_NODE_MODEL_POLICIES).map(([nodeId, policy]) => ({
     nodeId,
@@ -112,6 +114,10 @@ async function safeStatus(runtimeValue: Awaited<ReturnType<typeof getModelGatewa
     ...status,
     eligibility,
     pricingState: status.configuration?.pricing.state ?? 'unknown' as const,
+    defaultModel: runtimeValue.defaultPolicy.resolve({
+      configuration: internalConfiguration,
+      now: new Date().toISOString(),
+    }),
     liveValidation: await runtimeValue.liveValidation.status(actor),
   };
 }

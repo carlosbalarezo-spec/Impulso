@@ -162,6 +162,7 @@ interface ConfigurationRow {
   latest_probe_json: unknown;
   last_successful_test_at: Date | string | null;
   unknown_pricing_acknowledged_at: Date | string | null;
+  paid_execution_approval_json: unknown;
   last_successful_live_smoke_at: Date | string | null;
   live_smoke_fingerprint: string | null;
   created_at: Date | string;
@@ -217,6 +218,21 @@ interface ModelExecutionAuditRow {
   validation_latency_ms: number;
   provider_request_id: string | null;
   fallback_used: boolean;
+  provider_calls: number;
+  maximum_output_tokens: number | null;
+  structured_output_failure_classes_json: unknown;
+  diagnostic_source: string | null;
+  provider_http_status: number | null;
+  provider_model: string | null;
+  upstream_provider: string | null;
+  routing_metadata_json: unknown;
+  candidate_count: number | null;
+  output_part_types_json: unknown;
+  provider_content_type: string | null;
+  output_mime_type: string | null;
+  finish_reason: string | null;
+  response_character_length: number | null;
+  truncated: boolean;
 }
 
 export class PostgresModelGatewayRepository implements
@@ -354,11 +370,15 @@ export class PostgresModelGatewayRepository implements
         cached_input_tokens,reasoning_tokens,estimated_cost_micros,reported_cost_micros,reconciled_cost_micros,
         pricing_state,pricing_source,pricing_effective_at,budget_warning,request_started_at,provider_completed_at,
         validation_completed_at,completed_at,latency_ms,provider_latency_ms,validation_latency_ms,
-        provider_request_id,fallback_used
+        provider_request_id,fallback_used,provider_calls,maximum_output_tokens,
+        structured_output_failure_classes_json,diagnostic_source,provider_http_status,provider_model,
+        candidate_count,output_part_types_json,provider_content_type,output_mime_type,finish_reason,
+        response_character_length,truncated,upstream_provider,routing_metadata_json
       ) VALUES (
         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,$18,$19,$20,$21,$22,
         $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33::numeric,$34::numeric,$35::numeric,$36,$37,$38::timestamptz,
-        $39,$40::timestamptz,$41::timestamptz,$42::timestamptz,$43::timestamptz,$44,$45,$46,$47,$48
+        $39,$40::timestamptz,$41::timestamptz,$42::timestamptz,$43::timestamptz,$44,$45,$46,$47,$48,
+        $49,$50,$51::jsonb,$52,$53,$54,$55,$56::jsonb,$57,$58,$59,$60,$61,$62,$63::jsonb
       ) ON CONFLICT (execution_id) DO NOTHING`,
       [
         value.id, value.runtimeInstanceId, value.tenantId, value.userId, value.profileId,
@@ -374,7 +394,13 @@ export class PostgresModelGatewayRepository implements
         value.pricingState, value.pricingSource ?? null, value.pricingEffectiveAt ?? null, value.budgetWarning,
         value.requestStartedAt, value.providerCompletedAt ?? null, value.validationCompletedAt ?? null,
         value.completedAt, value.latencyMs, value.providerLatencyMs, value.validationLatencyMs,
-        value.providerRequestId ?? null, value.fallbackUsed,
+        value.providerRequestId ?? null, value.fallbackUsed, value.providerCalls ?? value.attempts,
+        value.maximumOutputTokens ?? null, JSON.stringify(value.structuredOutputFailureClasses ?? []),
+        value.diagnosticSource ?? null, value.providerHttpStatus ?? null, value.providerModel ?? null,
+        value.candidateCount ?? null, JSON.stringify(value.outputPartTypes ?? []),
+        value.providerContentType ?? null, value.outputMimeType ?? null, value.finishReason ?? null,
+        value.responseCharacterLength ?? null, value.truncated ?? false, value.upstreamProvider ?? null,
+        value.routingMetadata ? JSON.stringify(value.routingMetadata) : null,
       ],
     );
   }
@@ -427,15 +453,17 @@ export class PostgresModelGatewayRepository implements
       `INSERT INTO model_configurations (
         tenant_id,user_id,provider_id,credential_id,endpoint,model_id,reasoning_level,per_run_spending_limit_micros,
         warning_threshold_bps,pricing_json,enabled,fallback_json,latest_probe_json,last_successful_test_at,
-        unknown_pricing_acknowledged_at,last_successful_live_smoke_at,live_smoke_fingerprint,created_at,updated_at
+        unknown_pricing_acknowledged_at,paid_execution_approval_json,last_successful_live_smoke_at,
+        live_smoke_fingerprint,created_at,updated_at
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9,$10::jsonb,$11,$12::jsonb,$13::jsonb,$14::timestamptz,
-        $15::timestamptz,$16::timestamptz,$17,$18::timestamptz,$19::timestamptz)
+        $15::timestamptz,$16::jsonb,$17::timestamptz,$18,$19::timestamptz,$20::timestamptz)
       ON CONFLICT (tenant_id,user_id) DO UPDATE SET
         provider_id=EXCLUDED.provider_id,credential_id=EXCLUDED.credential_id,endpoint=EXCLUDED.endpoint,model_id=EXCLUDED.model_id,
         reasoning_level=EXCLUDED.reasoning_level,per_run_spending_limit_micros=EXCLUDED.per_run_spending_limit_micros,
         warning_threshold_bps=EXCLUDED.warning_threshold_bps,pricing_json=EXCLUDED.pricing_json,enabled=EXCLUDED.enabled,fallback_json=EXCLUDED.fallback_json,
         latest_probe_json=EXCLUDED.latest_probe_json,last_successful_test_at=EXCLUDED.last_successful_test_at,
         unknown_pricing_acknowledged_at=EXCLUDED.unknown_pricing_acknowledged_at,
+        paid_execution_approval_json=EXCLUDED.paid_execution_approval_json,
         last_successful_live_smoke_at=EXCLUDED.last_successful_live_smoke_at,
         live_smoke_fingerprint=EXCLUDED.live_smoke_fingerprint,updated_at=EXCLUDED.updated_at`,
       [
@@ -444,6 +472,7 @@ export class PostgresModelGatewayRepository implements
         JSON.stringify(pricingToJson(value.pricing)), value.enabled,
         JSON.stringify(fallbackToJson(value.fallback)), value.latestProbe ? JSON.stringify(value.latestProbe) : null,
         value.lastSuccessfulTestAt ?? null, value.unknownPricingAcknowledgedAt ?? null,
+        value.paidExecutionApproval ? JSON.stringify(paidExecutionApprovalToJson(value.paidExecutionApproval)) : null,
         value.lastSuccessfulLiveSmokeAt ?? null, value.liveSmokeFingerprint ?? null,
         value.createdAt, value.updatedAt,
       ],
@@ -489,6 +518,7 @@ function configurationFromRow(row: ConfigurationRow): ModelConfiguration {
     latestProbe: row.latest_probe_json as CapabilityProbeResult | undefined,
     lastSuccessfulTestAt: row.last_successful_test_at ? timestamp(row.last_successful_test_at) : undefined,
     unknownPricingAcknowledgedAt: row.unknown_pricing_acknowledged_at ? timestamp(row.unknown_pricing_acknowledged_at) : undefined,
+    paidExecutionApproval: paidExecutionApprovalFromJson(row.paid_execution_approval_json),
     lastSuccessfulLiveSmokeAt: row.last_successful_live_smoke_at ? timestamp(row.last_successful_live_smoke_at) : undefined,
     liveSmokeFingerprint: row.live_smoke_fingerprint ?? undefined,
     createdAt: timestamp(row.created_at),
@@ -516,8 +546,13 @@ function auditFromRow(row: ModelExecutionAuditRow): ModelExecutionAuditRecord {
     status: row.status as ModelExecutionAuditRecord['status'],
     errorClass: row.error_class ? row.error_class as ModelExecutionAuditRecord['errorClass'] : undefined,
     attempts: Number(row.attempts),
+    providerCalls: Number(row.provider_calls),
     repairAttempts: Number(row.repair_attempts),
     schemaFailures: Number(row.schema_failures),
+    structuredOutputFailureClasses: stringArrayOf(
+      row.structured_output_failure_classes_json,
+      'structured output failure classes',
+    ) as ModelExecutionAuditRecord['structuredOutputFailureClasses'],
     unsupportedAssertionRejections: Number(row.unsupported_assertion_rejections),
     evidenceReferenceValidationFailures: Number(row.evidence_reference_validation_failures),
     schemaValidFirstResponse: row.schema_valid_first_response,
@@ -545,6 +580,21 @@ function auditFromRow(row: ModelExecutionAuditRow): ModelExecutionAuditRecord {
     providerLatencyMs: Number(row.provider_latency_ms),
     validationLatencyMs: Number(row.validation_latency_ms),
     providerRequestId: row.provider_request_id ?? undefined,
+    maximumOutputTokens: optionalNumber(row.maximum_output_tokens),
+    diagnosticSource: row.diagnostic_source ? row.diagnostic_source as ModelExecutionAuditRecord['diagnosticSource'] : undefined,
+    providerHttpStatus: optionalNumber(row.provider_http_status),
+    providerModel: row.provider_model ?? undefined,
+    upstreamProvider: row.upstream_provider ?? undefined,
+    routingMetadata: row.routing_metadata_json === null || row.routing_metadata_json === undefined
+      ? undefined
+      : jsonObjectOf(row.routing_metadata_json, 'routing metadata'),
+    candidateCount: optionalNumber(row.candidate_count),
+    outputPartTypes: stringArrayOf(row.output_part_types_json, 'output part types'),
+    providerContentType: row.provider_content_type ?? undefined,
+    outputMimeType: row.output_mime_type ?? undefined,
+    finishReason: row.finish_reason ?? undefined,
+    responseCharacterLength: optionalNumber(row.response_character_length),
+    truncated: row.truncated,
     fallbackUsed: row.fallback_used,
   };
 }
@@ -558,6 +608,10 @@ function pricingToJson(value: ModelConfiguration['pricing']) {
     ...value,
     inputMicrosPerMillionTokens: value.inputMicrosPerMillionTokens?.toString(),
     outputMicrosPerMillionTokens: value.outputMicrosPerMillionTokens?.toString(),
+    requestMicrosPerRequest: value.requestMicrosPerRequest?.toString(),
+    reasoningMicrosPerMillionTokens: value.reasoningMicrosPerMillionTokens?.toString(),
+    cachedInputReadMicrosPerMillionTokens: value.cachedInputReadMicrosPerMillionTokens?.toString(),
+    cachedInputWriteMicrosPerMillionTokens: value.cachedInputWriteMicrosPerMillionTokens?.toString(),
   };
 }
 
@@ -575,8 +629,72 @@ function pricingFromJson(value: unknown): ModelConfiguration['pricing'] {
     currency: 'USD',
     inputMicrosPerMillionTokens: input,
     outputMicrosPerMillionTokens: output,
+    requestMicrosPerRequest: optionalMicros(value.requestMicrosPerRequest),
+    reasoningMicrosPerMillionTokens: optionalMicros(value.reasoningMicrosPerMillionTokens),
+    cachedInputReadMicrosPerMillionTokens: optionalMicros(value.cachedInputReadMicrosPerMillionTokens),
+    cachedInputWriteMicrosPerMillionTokens: optionalMicros(value.cachedInputWriteMicrosPerMillionTokens),
     effectiveAt: typeof value.effectiveAt === 'string' ? value.effectiveAt : undefined,
     source: typeof value.source === 'string' ? value.source : undefined,
+    verification: pricingVerificationFromJson(value.verification),
+  };
+}
+
+function pricingVerificationFromJson(value: unknown): ModelPricingVerification | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isJsonObject(value) || typeof value.providerId !== 'string' || typeof value.modelId !== 'string' ||
+    typeof value.source !== 'string' || typeof value.verifiedAt !== 'string' || typeof value.expiresAt !== 'string' ||
+    !['VERIFIED_ZERO_COST', 'PAID', 'UNKNOWN', 'STALE'].includes(String(value.status)) ||
+    typeof value.zeroCostEligible !== 'boolean' ||
+    !['VERIFIED', 'UNAVAILABLE', 'UNKNOWN'].includes(String(value.existence)) ||
+    !['REACHABLE', 'UNREACHABLE', 'UNKNOWN'].includes(String(value.reachability)) ||
+    !Array.isArray(value.supportedParameters) || value.supportedParameters.some((item) => typeof item !== 'string') ||
+    !['VERIFIED', 'INELIGIBLE', 'UNKNOWN'].includes(String(value.zdrEligibility))) {
+    throw new GraphKernelError('MODEL_CONFIGURATION_CORRUPTED', 'Stored pricing verification is invalid');
+  }
+  const contextWindowTokens = value.contextWindowTokens;
+  if (contextWindowTokens !== undefined &&
+    (typeof contextWindowTokens !== 'number' || !Number.isSafeInteger(contextWindowTokens) || contextWindowTokens <= 0)) {
+    throw new GraphKernelError('MODEL_CONFIGURATION_CORRUPTED', 'Stored pricing context metadata is invalid');
+  }
+  return {
+    providerId: value.providerId as ModelProviderId,
+    modelId: value.modelId,
+    source: value.source,
+    verifiedAt: value.verifiedAt,
+    expiresAt: value.expiresAt,
+    status: value.status as ModelPricingVerification['status'],
+    zeroCostEligible: value.zeroCostEligible,
+    existence: value.existence as ModelPricingVerification['existence'],
+    reachability: value.reachability as ModelPricingVerification['reachability'],
+    supportedParameters: [...value.supportedParameters] as string[],
+    contextWindowTokens,
+    zdrEligibility: value.zdrEligibility as ModelPricingVerification['zdrEligibility'],
+  };
+}
+
+type ModelPricingVerification = NonNullable<ModelConfiguration['pricing']['verification']>;
+
+function paidExecutionApprovalToJson(value: NonNullable<ModelConfiguration['paidExecutionApproval']>) {
+  return { ...value, perRunSpendingLimitMicros: value.perRunSpendingLimitMicros.toString() };
+}
+
+function paidExecutionApprovalFromJson(value: unknown): ModelConfiguration['paidExecutionApproval'] {
+  if (value === undefined || value === null) return undefined;
+  const perRunSpendingLimitMicros = isJsonObject(value)
+    ? optionalMicros(value.perRunSpendingLimitMicros)
+    : undefined;
+  if (!isJsonObject(value) || typeof value.providerId !== 'string' || typeof value.modelId !== 'string' ||
+    typeof value.reasoningLevel !== 'string' || typeof value.pricingFingerprint !== 'string' ||
+    typeof value.acknowledgedAt !== 'string' || perRunSpendingLimitMicros === undefined) {
+    throw new GraphKernelError('MODEL_CONFIGURATION_CORRUPTED', 'Stored paid execution approval is invalid');
+  }
+  return {
+    providerId: value.providerId as ModelProviderId,
+    modelId: value.modelId,
+    reasoningLevel: value.reasoningLevel as ReasoningLevel,
+    pricingFingerprint: value.pricingFingerprint,
+    perRunSpendingLimitMicros,
+    acknowledgedAt: value.acknowledgedAt,
   };
 }
 
@@ -602,7 +720,14 @@ function cloneConfiguration(value: ModelConfiguration): ModelConfiguration {
   return {
     ...value,
     fallback: { ...value.fallback, routes: value.fallback.routes.map((route) => ({ ...route })), eligibleErrorClasses: [...value.fallback.eligibleErrorClasses] },
-    pricing: { ...value.pricing },
+    pricing: {
+      ...value.pricing,
+      verification: value.pricing.verification ? {
+        ...value.pricing.verification,
+        supportedParameters: [...value.pricing.verification.supportedParameters],
+      } : undefined,
+    },
+    paidExecutionApproval: value.paidExecutionApproval ? { ...value.paidExecutionApproval } : undefined,
     latestProbe: value.latestProbe ? cloneJson(value.latestProbe) : undefined,
   };
 }
@@ -612,12 +737,24 @@ function cloneAudit(value: ModelExecutionAuditRecord): ModelExecutionAuditRecord
     ...value,
     reasoningPolicy: cloneJson(value.reasoningPolicy),
     contextSelection: cloneJson(value.contextSelection) as unknown as ModelExecutionAuditRecord['contextSelection'],
+    structuredOutputFailureClasses: value.structuredOutputFailureClasses
+      ? [...value.structuredOutputFailureClasses]
+      : undefined,
+    outputPartTypes: value.outputPartTypes ? [...value.outputPartTypes] : undefined,
+    routingMetadata: value.routingMetadata ? cloneJson(value.routingMetadata) : undefined,
   };
 }
 
 function jsonObjectOf(value: unknown, label: string) {
   if (!isJsonObject(value)) throw new GraphKernelError('MODEL_AUDIT_CORRUPTED', `Stored ${label} is invalid`);
   return cloneJson(value);
+}
+
+function stringArrayOf(value: unknown, label: string): string[] {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    throw new GraphKernelError('MODEL_AUDIT_CORRUPTED', `Stored ${label} is invalid`);
+  }
+  return [...value];
 }
 
 function optionalNumber(value: number | null): number | undefined {

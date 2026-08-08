@@ -28,6 +28,7 @@ export class ReasoningPolicy {
     if (!input.capabilities.reasoningControls) return {};
     switch (input.providerId) {
       case 'openai':
+      case 'openrouter':
       case 'bytedance-doubao':
         return { effort: openAiEffort(input.level) };
       case 'anthropic':
@@ -81,7 +82,7 @@ export function estimateCostMicros(
   assertTokenCount(outputTokens);
   const input = roundedDivision(BigInt(inputTokens) * pricing.inputMicrosPerMillionTokens, BigInt(1_000_000));
   const output = roundedDivision(BigInt(outputTokens) * pricing.outputMicrosPerMillionTokens, BigInt(1_000_000));
-  return input + output;
+  return input + output + (pricing.requestMicrosPerRequest ?? BigInt(0));
 }
 
 export function reconcileCost(
@@ -177,7 +178,7 @@ function anthropicBudget(level: ReasoningLevel): number {
 }
 
 function geminiThinkingLevel(level: ReasoningLevel): string {
-  return { economy: 'MINIMAL', balanced: 'LOW', deep: 'HIGH', maximum: 'HIGH' }[level];
+  return { economy: 'MINIMAL', balanced: 'MEDIUM', deep: 'HIGH', maximum: 'HIGH' }[level];
 }
 
 function roundedDivision(value: bigint, divisor: bigint): bigint {

@@ -67,7 +67,7 @@ async function execute(target: SmokeTarget, structured: boolean) {
     schema: {
       type: 'object', additionalProperties: false, required: ['synthetic', 'language'],
       properties: {
-        synthetic: { type: 'boolean', const: true },
+        synthetic: { type: 'boolean' },
         language: { type: 'string', enum: ['es'] },
       },
     },

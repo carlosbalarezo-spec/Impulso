@@ -9,7 +9,9 @@ import {
 import type { ActorScope } from '../profile-anamnesis/types';
 import { createDefaultModelAdapters, type ModelHttpClient } from './adapters';
 import { ModelConfigurationService } from './configurationService';
+import { DefaultZeroCostModelPolicy } from './defaultPolicy';
 import { DefaultModelCapabilityProbe, DefaultModelGateway } from './gateway';
+import { OpenRouterModelMetadataVerifier } from './openRouter';
 import { PostgresModelGatewayRepository } from './persistence';
 import { ReasoningPolicy } from './policies';
 import { LiveProviderValidationService } from './liveValidation';
@@ -27,6 +29,7 @@ export interface ModelGatewayRuntime {
   vault: SecretVault;
   audits: ModelExecutionAuditRepository;
   liveValidation: LiveProviderValidationService;
+  defaultPolicy: DefaultZeroCostModelPolicy;
   close(): Promise<void>;
 }
 
@@ -42,7 +45,17 @@ export async function createModelGatewayRuntime(input: {
   const keyring = readSecretKeyring(process.env, input.configuration.mode);
   const vault = new ServerSecretVault(repository, keyring ? new Aes256GcmCipher(keyring) : undefined);
   const probe = new DefaultModelCapabilityProbe(providers);
-  const configurations = new ModelConfigurationService(repository, vault, providers, capabilities, probe);
+  const openRouterMetadata = new OpenRouterModelMetadataVerifier(input.http);
+  const configurations = new ModelConfigurationService(
+    repository,
+    vault,
+    providers,
+    capabilities,
+    probe,
+    undefined,
+    openRouterMetadata,
+  );
+  const defaultPolicy = new DefaultZeroCostModelPolicy();
   const gateway = new DefaultModelGateway(
     providers,
     capabilities,
@@ -68,6 +81,7 @@ export async function createModelGatewayRuntime(input: {
     vault,
     audits: repository,
     liveValidation,
+    defaultPolicy,
     close: async () => {
       if (input.ownsDatabase && isNodeProvider(input.database)) await input.database.close();
     },

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-type ProviderId = 'openai' | 'anthropic' | 'google-gemini' | 'moonshot-kimi' | 'deepseek' | 'alibaba-qwen' | 'zhipu-glm' | 'minimax' | 'bytedance-doubao' | 'custom-openai-compatible';
+type ProviderId = 'openai' | 'anthropic' | 'google-gemini' | 'openrouter' | 'moonshot-kimi' | 'deepseek' | 'alibaba-qwen' | 'zhipu-glm' | 'minimax' | 'bytedance-doubao' | 'custom-openai-compatible';
 type ReasoningLevel = 'economy' | 'balanced' | 'deep' | 'maximum';
 
 interface ModelSettingsStatus {
@@ -21,9 +21,16 @@ interface ModelSettingsStatus {
       outputMicrosPerMillionTokens?: string;
       effectiveAt?: string;
       source?: string;
+      verification?: {
+        status: 'VERIFIED_ZERO_COST' | 'PAID' | 'UNKNOWN' | 'STALE';
+        zeroCostEligible: boolean;
+        verifiedAt: string;
+        expiresAt: string;
+      };
     };
     enabled: boolean;
     unknownPricingAcknowledgedAt?: string;
+    paidExecutionApproval?: { acknowledgedAt: string };
     lastSuccessfulTestAt?: string;
     lastSuccessfulLiveSmokeAt?: string;
     latestProbe?: ProbeResult;
@@ -51,6 +58,8 @@ interface ModelSettingsStatus {
     protocol: string;
     compatibility: 'native' | 'requires_probe';
     baseUrl?: string;
+    credentialOwner: string;
+    defaultModels: string[];
     notes: string[];
   }>;
   eligibility: Array<{
@@ -71,6 +80,29 @@ interface ModelSettingsStatus {
     lastSuccessfulLiveSmokeAt?: string;
     missingCapabilities: string[];
     credential?: { storageMode: 'session' | 'encrypted'; available: boolean; verificationStatus: string; maskedSuffix: string };
+  };
+  defaultModel: {
+    candidate: {
+      providerId: ProviderId;
+      modelId: string;
+      providerLabel: string;
+      modelLabel: string;
+      credentialOwner: string;
+      recommendedReasoningLevel: ReasoningLevel;
+    };
+    selected: boolean;
+    status: 'AVAILABLE' | 'UNAVAILABLE';
+    message: string;
+    pricingStatus: 'VERIFIED_ZERO_COST' | 'PAID' | 'UNKNOWN' | 'STALE';
+    zeroCostEligible: boolean;
+    evidence: {
+      candidate: true;
+      capabilityValidated: boolean;
+      pricingVerified: boolean;
+      liveValidatedForAnamnesis: boolean;
+    };
+    privacyStatement: string;
+    unavailableReasons: string[];
   };
 }
 
@@ -98,6 +130,7 @@ export default function ModelSettingsPanel() {
   const [inputPrice, setInputPrice] = useState('');
   const [outputPrice, setOutputPrice] = useState('');
   const [unknownPricingAcknowledged, setUnknownPricingAcknowledged] = useState(false);
+  const [paidExecutionAcknowledged, setPaidExecutionAcknowledged] = useState(false);
   const [liveCostAcknowledged, setLiveCostAcknowledged] = useState(false);
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   const [fallbackProvider, setFallbackProvider] = useState<ProviderId>('openai');
@@ -109,6 +142,7 @@ export default function ModelSettingsPanel() {
   const [crossProviderConsent, setCrossProviderConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string }>();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const applyStatus = useCallback((next: ModelSettingsStatus) => {
     setStatus(next);
@@ -122,6 +156,7 @@ export default function ModelSettingsPanel() {
     setInputPrice(config.pricing.inputMicrosPerMillionTokens ? microsToDollars(config.pricing.inputMicrosPerMillionTokens) : '');
     setOutputPrice(config.pricing.outputMicrosPerMillionTokens ? microsToDollars(config.pricing.outputMicrosPerMillionTokens) : '');
     setUnknownPricingAcknowledged(Boolean(config.unknownPricingAcknowledgedAt));
+    setPaidExecutionAcknowledged(Boolean(config.paidExecutionApproval));
     setFallbackEnabled(config.fallback.enabled);
     setFallbackLimit(microsToDollars(config.fallback.maximumAdditionalCostMicros));
     setRoutingConsent(config.fallback.dataRoutingConsent);
@@ -164,6 +199,29 @@ export default function ModelSettingsPanel() {
     ? status.configuration.credentialId
     : providerCredentials[0]?.id;
 
+  function useDefaultCandidate() {
+    const candidate = status?.defaultModel.candidate;
+    if (!candidate) return;
+    setProviderId(candidate.providerId);
+    setModelId(candidate.modelId);
+    setEndpoint('');
+    setReasoningLevel(candidate.recommendedReasoningLevel);
+    setRunLimit('0');
+    setInputPrice('');
+    setOutputPrice('');
+    setUnknownPricingAcknowledged(false);
+    setPaidExecutionAcknowledged(false);
+    setFallbackEnabled(false);
+    setAdvancedOpen(true);
+    setMessage({ kind: 'success', text: 'Candidato predeterminado seleccionado. Añade tu clave de OpenRouter y guarda la configuración.' });
+  }
+
+  function selectProvider(value: ProviderId) {
+    setProviderId(value);
+    const preset = status?.providers.find((provider) => provider.id === value);
+    if (preset?.defaultModels[0]) setModelId(preset.defaultModels[0]);
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -185,12 +243,13 @@ export default function ModelSettingsPanel() {
         action: 'save_configuration', providerId, credentialId, modelId: modelId.trim(),
         endpoint: endpoint.trim() || undefined, reasoningLevel,
         perRunSpendingLimitMicros: dollarsToMicros(runLimit), warningThresholdBps: 8_000,
-        pricing: inputPrice && outputPrice ? {
+        pricing: providerId !== 'openrouter' && inputPrice && outputPrice ? {
           state: 'configured', currency: 'USD',
           inputMicrosPerMillionTokens: dollarsToMicros(inputPrice),
           outputMicrosPerMillionTokens: dollarsToMicros(outputPrice),
         } : { state: 'unknown', currency: 'USD' },
         unknownPricingAcknowledged: !inputPrice && !outputPrice && unknownPricingAcknowledged,
+        paidExecutionAcknowledged,
         fallback: fallbackEnabled ? {
           enabled: true,
           routes: [{ providerId: fallbackProvider, modelId: fallbackModel.trim(), credentialId: fallbackCredential, endpoint: fallbackEndpoint.trim() || undefined }],
@@ -272,9 +331,28 @@ export default function ModelSettingsPanel() {
       <div className="model-settings-body">
         <p className="settings-boundary">La clave se envía una sola vez al servidor, nunca se vuelve a mostrar y no se guarda en el navegador.</p>
         {message && <p className={`notice ${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</p>}
+        <section className="ai-engine-default" aria-labelledby="ai-engine-title">
+          <div>
+            <small id="ai-engine-title">AI engine</small>
+            <strong>Default</strong>
+            <span>{status?.defaultModel.candidate.providerLabel ?? 'OpenRouter'} · MAI-DS-R1</span>
+            <em>Zero-cost candidate</em>
+          </div>
+          <div className="default-evidence" aria-label="Evidencia del modelo predeterminado">
+            <EvidenceBadge label="Candidate" ready />
+            <EvidenceBadge label="Capability validated" ready={status?.defaultModel.evidence.capabilityValidated === true} />
+            <EvidenceBadge label="Pricing verified" ready={status?.defaultModel.evidence.pricingVerified === true} />
+            <EvidenceBadge label="Live validated for Anamnesis" ready={status?.defaultModel.evidence.liveValidatedForAnamnesis === true} />
+          </div>
+          <p>{status?.defaultModel.message ?? 'Modelo gratuito predeterminado no disponible actualmente.'}</p>
+          <p className="privacy-statement">{status?.defaultModel.privacyStatement ?? 'No se afirma Zero Data Retention antes de verificar la ruta.'}</p>
+          <button type="button" onClick={useDefaultCandidate} disabled={busy || !status}>Use default</button>
+        </section>
+        <details className="advanced-model-settings" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
+          <summary><span><strong>Advanced</strong><small>Bring your own model</small></span><span>Configure</span></summary>
         <form onSubmit={save} className="model-settings-form">
           <label>Proveedor
-            <select value={providerId} onChange={(event) => setProviderId(event.target.value as ProviderId)} disabled={busy}>
+            <select value={providerId} onChange={(event) => selectProvider(event.target.value as ProviderId)} disabled={busy}>
               {status?.providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
             </select>
           </label>
@@ -286,12 +364,15 @@ export default function ModelSettingsPanel() {
           <label>Límite por ejecución (USD, no es un cargo garantizado)<input inputMode="decimal" value={runLimit} onChange={(event) => setRunLimit(event.target.value)} pattern="\d+(\.\d{1,6})?" required /></label>
           <fieldset className="pricing-settings">
             <legend>Precios para estimacion (USD por millon de tokens)</legend>
-            <p>Opcional. Verifica la tarifa vigente del modelo; una estimacion no garantiza el cargo final.</p>
-            <div className="fallback-grid">
+            {providerId === 'openrouter'
+              ? <p>OpenRouter se verifica con metadatos vigentes del proveedor. El sufijo <code>:free</code> no demuestra costo cero.</p>
+              : <p>Opcional. Verifica la tarifa vigente del modelo; una estimacion no garantiza el cargo final.</p>}
+            {providerId !== 'openrouter' && <div className="fallback-grid">
               <label>Tokens de entrada<input inputMode="decimal" value={inputPrice} onChange={(event) => setInputPrice(event.target.value)} pattern="\d+(\.\d{1,6})?" placeholder="Desconocido" /></label>
               <label>Tokens de salida<input inputMode="decimal" value={outputPrice} onChange={(event) => setOutputPrice(event.target.value)} pattern="\d+(\.\d{1,6})?" placeholder="Desconocido" /></label>
-            </div>
-            {!inputPrice && !outputPrice && <label className="checkbox-label"><input type="checkbox" checked={unknownPricingAcknowledged} onChange={(event) => setUnknownPricingAcknowledged(event.target.checked)} required /> Reconozco que el precio del modelo es desconocido; el costo real puede no estimarse antes de la llamada.</label>}
+            </div>}
+            {providerId !== 'openrouter' && !inputPrice && !outputPrice && <label className="checkbox-label"><input type="checkbox" checked={unknownPricingAcknowledged} onChange={(event) => setUnknownPricingAcknowledged(event.target.checked)} /> Reconozco que el precio del modelo es desconocido; el costo real puede no estimarse antes de la llamada.</label>}
+            <label className="checkbox-label paid-activation"><input type="checkbox" checked={paidExecutionAcknowledged} onChange={(event) => setPaidExecutionAcknowledged(event.target.checked)} /> Activo explícitamente la primera ejecución potencialmente pagada para {selectedProvider?.label ?? providerId} / {modelId || 'modelo pendiente'}, razonamiento {REASONING_LABELS[reasoningLevel]}, precio {priceDisclosure(inputPrice, outputPrice)}, presupuesto máximo USD {runLimit || '0'}.</label>
           </fieldset>
           <fieldset className="fallback-settings">
             <legend>Fallback explícito</legend>
@@ -315,6 +396,7 @@ export default function ModelSettingsPanel() {
           </div>
           <label className="checkbox-label"><input type="checkbox" checked={liveCostAcknowledged} onChange={(event) => setLiveCostAcknowledged(event.target.checked)} /> Entiendo que Lane A enviará un fixture sintético al proveedor real y puede generar un costo pequeño.</label>
         </form>
+        </details>
         <section className="model-status-grid" aria-label="Estado del modelo">
           <StatusItem label="Proveedor" value={selectedProvider?.label ?? 'Sin seleccionar'} />
           <StatusItem label="Modelo" value={status?.configuration?.modelId ?? 'Sin configurar'} />
@@ -338,6 +420,10 @@ export default function ModelSettingsPanel() {
 }
 
 function StatusItem({ label, value }: { label: string; value: string }) { return <div><small>{label}</small><strong>{value}</strong></div>; }
+
+function EvidenceBadge({ label, ready }: { label: string; ready: boolean }) {
+  return <span className={ready ? 'verified' : 'pending'}>{label} · {ready ? 'sí' : 'pendiente'}</span>;
+}
 
 async function command(payload: Record<string, unknown>) {
   const response = await fetch('/api/model-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
@@ -384,9 +470,21 @@ function settingsSummary(status: ModelSettingsStatus | undefined): string {
 }
 
 function pricingLabel(status: ModelSettingsStatus | undefined): string {
+  if (status?.defaultModel.selected) {
+    if (status.defaultModel.pricingStatus === 'VERIFIED_ZERO_COST') return 'Costo cero verificado · metadatos de OpenRouter';
+    if (status.defaultModel.pricingStatus === 'PAID') return 'Pagado · requiere activación explícita';
+    if (status.defaultModel.pricingStatus === 'STALE') return 'No gratuito · verificación de precio obsoleta';
+    return 'No gratuito · precio sin verificar';
+  }
   if (status?.pricingState === 'configured') return 'Estimable · tarifa configurada por el usuario';
   if (status?.pricingState === 'stale') return 'Desconocido · tarifa marcada como obsoleta';
   return 'Desconocido · precios no configurados';
+}
+
+function priceDisclosure(inputPrice: string, outputPrice: string): string {
+  return inputPrice && outputPrice
+    ? `entrada USD ${inputPrice}/M y salida USD ${outputPrice}/M`
+    : 'desconocido o pendiente de verificación';
 }
 
 function humanize(value: string): string { return value.replaceAll('_', ' '); }

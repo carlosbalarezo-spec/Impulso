@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { GraphKernelError, isJsonObject } from '../graph-kernel';
 import { modelError } from './adapters';
+import { paidExecutionApprovalMatches } from './defaultPolicy';
+import { effectivePricingVerificationStatus } from './openRouter';
 import { estimateCostMicros, ReasoningPolicy, reconcileCost } from './policies';
 import { resolveProviderEndpoint } from './registry';
 import type {
@@ -19,6 +21,7 @@ import type {
   NodeModelPolicy,
   RawModelResult,
   SecretVault,
+  StructuredOutputFailureClass,
 } from './types';
 
 export class DefaultModelGateway implements ModelGateway {
@@ -114,6 +117,8 @@ export class DefaultModelGateway implements ModelGateway {
     const registered = this.capabilities.getModel(input.route.providerId, input.route.modelId);
     const pricing = input.fallbackUsed ? registered.pricing : input.configuration.pricing;
     const probe = this.capabilities.requireEligible({
+      tenantId: input.configuration.tenantId,
+      userId: input.configuration.userId,
       providerId: input.route.providerId,
       modelId: input.route.modelId,
       endpoint,
@@ -132,8 +137,10 @@ export class DefaultModelGateway implements ModelGateway {
     const started = Date.now();
     let lastError: unknown;
     let attempts = 0;
+    let providerCalls = 0;
     let repairAttempts = 0;
     let schemaFailures = 0;
+    const structuredOutputFailureClasses: StructuredOutputFailureClass[] = [];
     let unsupportedAssertionRejections = 0;
     let evidenceReferenceValidationFailures = 0;
     let providerLatencyMs = 0;
@@ -141,6 +148,18 @@ export class DefaultModelGateway implements ModelGateway {
     let providerCompletedAt: string | undefined;
     let validationCompletedAt: string | undefined;
     let providerRequestId: string | undefined;
+    let diagnosticSource: import('./types').ProviderDiagnosticSource | undefined;
+    let providerHttpStatus: number | undefined;
+    let providerModel: string | undefined;
+    let upstreamProvider: string | undefined;
+    let routingMetadata: import('../graph-kernel').JsonObject | undefined;
+    let candidateCount: number | undefined;
+    let outputPartTypes: string[] = [];
+    let providerContentType: string | undefined;
+    let outputMimeType: string | undefined;
+    let finishReason: string | undefined;
+    let responseCharacterLength: number | undefined;
+    let truncated = false;
     let providerResponses = 0;
     let inputTokensTotal = 0;
     let outputTokensTotal = 0;
@@ -163,6 +182,26 @@ export class DefaultModelGateway implements ModelGateway {
     let reconciledCostComplete = true;
     let budgetWarning = pricing.state !== 'configured';
     try {
+      const pricingVerificationStatus = effectivePricingVerificationStatus(
+        pricing,
+        input.route.providerId,
+        input.route.modelId,
+        this.now(),
+      );
+      if (pricingVerificationStatus !== 'VERIFIED_ZERO_COST' && !paidExecutionApprovalMatches({
+        configuration: input.configuration,
+        providerId: input.route.providerId,
+        modelId: input.route.modelId,
+        reasoningLevel: input.configuration.reasoningLevel,
+        pricing,
+      })) {
+        throw modelError(
+          'configuration',
+          'This model may incur a non-zero cost and requires explicit paid execution activation',
+          false,
+          { pricingVerificationStatus },
+        );
+      }
       const credential = await this.vault.resolve(input.configuration, input.route.credentialId);
       await this.preflightBudget(
         input.configuration,
@@ -195,11 +234,29 @@ export class DefaultModelGateway implements ModelGateway {
         };
         let raw: RawModelResult;
         const providerStarted = Date.now();
+        providerCalls += 1;
         try {
           raw = await adapter.invoke(request);
         } catch (error) {
           providerLatencyMs += Date.now() - providerStarted;
           const safe = sanitizeModelError(error);
+          if (safe.details.providerCallMade === false) providerCalls -= 1;
+          providerHttpStatus = safeInteger(safe.details.httpStatus) ?? providerHttpStatus;
+          if (providerHttpStatus !== undefined) diagnosticSource = 'provider_response';
+          if (typeof safe.details.providerModel === 'string') providerModel = safe.details.providerModel;
+          if (typeof safe.details.upstreamProvider === 'string') upstreamProvider = safe.details.upstreamProvider;
+          if (isJsonObject(safe.details.routingMetadata)) routingMetadata = safe.details.routingMetadata;
+          candidateCount = safeInteger(safe.details.candidateCount) ?? candidateCount;
+          if (Array.isArray(safe.details.outputPartTypes)) {
+            outputPartTypes = safe.details.outputPartTypes.filter((value): value is string => typeof value === 'string');
+          }
+          if (typeof safe.details.providerContentType === 'string') providerContentType = safe.details.providerContentType;
+          if (typeof safe.details.outputMimeType === 'string') outputMimeType = safe.details.outputMimeType;
+          if (typeof safe.details.finishReason === 'string') finishReason = safe.details.finishReason;
+          responseCharacterLength = safeInteger(safe.details.responseCharacterLength) ?? responseCharacterLength;
+          if (safe.details.truncated === true) truncated = true;
+          const failureClass = structuredOutputFailureClassOf(safe);
+          if (failureClass) structuredOutputFailureClasses.push(failureClass);
           throw new GraphKernelError(safe.code, safe.message, safe.recoverable, {
             ...safe.details,
             ...(reconciledCostComplete && reconciledCostTotal > BigInt(0)
@@ -211,6 +268,20 @@ export class DefaultModelGateway implements ModelGateway {
         providerCompletedAt = this.now();
         providerResponses += 1;
         providerRequestId = raw.providerRequestId ?? providerRequestId;
+          providerModel = raw.providerModel ?? providerModel;
+        finishReason = raw.finishReason ?? finishReason;
+        if (raw.diagnostics) {
+          diagnosticSource = raw.diagnostics.source;
+          providerHttpStatus = raw.diagnostics.httpStatus;
+          candidateCount = raw.diagnostics.candidateCount;
+          outputPartTypes = [...raw.diagnostics.outputPartTypes];
+          providerContentType = raw.diagnostics.providerContentType;
+          outputMimeType = raw.diagnostics.outputMimeType;
+          responseCharacterLength = raw.diagnostics.responseCharacterLength;
+          truncated = raw.diagnostics.truncated;
+          upstreamProvider = raw.diagnostics.upstreamProvider ?? upstreamProvider;
+          routingMetadata = raw.diagnostics.routingMetadata ?? routingMetadata;
+        }
         const providerInput = tokenCount(raw.usage.inputTokens);
         const providerOutput = tokenCount(raw.usage.outputTokens);
         const providerTotal = tokenCount(raw.usage.totalTokens);
@@ -264,6 +335,20 @@ export class DefaultModelGateway implements ModelGateway {
         }
         const validationStarted = Date.now();
         try {
+          if (raw.diagnostics?.truncated) {
+            throw structuredOutputError(
+              'output_truncated',
+              'Model structured output was truncated at the configured output-token limit',
+            );
+          }
+          if (raw.diagnostics?.structuredOutputFailureClass) {
+            throw structuredOutputError(
+              raw.diagnostics.structuredOutputFailureClass,
+              raw.diagnostics.structuredOutputFailureClass === 'wrong_response_part'
+                ? 'Provider returned text only in a non-output response part'
+                : 'Provider response did not contain a structured output text part',
+            );
+          }
           const parsed = JSON.parse(raw.text) as unknown;
           const output = input.validate(parsed);
           validationLatencyMs += Date.now() - validationStarted;
@@ -276,6 +361,7 @@ export class DefaultModelGateway implements ModelGateway {
             graphRunId: input.runId,
             nodeId: input.nodeId,
             attempts,
+            providerCalls,
             repairAttempts,
             latencyMs: Date.now() - started,
             providerLatencyMs,
@@ -298,6 +384,7 @@ export class DefaultModelGateway implements ModelGateway {
             outputSchemaValid: true,
             schemaValidFirstResponse: attempt === 0,
             schemaFailures,
+            structuredOutputFailureClasses: [...structuredOutputFailureClasses],
             unsupportedAssertionRejections,
             evidenceReferenceValidationFailures,
             requestedReasoningLevel: input.configuration.reasoningLevel,
@@ -305,6 +392,19 @@ export class DefaultModelGateway implements ModelGateway {
             reasoningPolicy: reasoningParameters,
             contextSelection: contextSelectionOf(input.prompt),
             providerRequestId,
+            maximumOutputTokens: input.policy.maximumOutputTokens,
+            diagnosticSource,
+            providerHttpStatus,
+            providerModel,
+            upstreamProvider,
+            routingMetadata,
+            candidateCount,
+            outputPartTypes: [...outputPartTypes],
+            providerContentType,
+            outputMimeType,
+            finishReason,
+            responseCharacterLength,
+            truncated,
             fallbackUsed: input.fallbackUsed,
           };
           await this.recordAudit({
@@ -333,9 +433,15 @@ export class DefaultModelGateway implements ModelGateway {
           schemaFailures += 1;
           if (error instanceof GraphKernelError && error.code === 'MODEL_UNSUPPORTED_ASSERTION') unsupportedAssertionRejections += 1;
           if (error instanceof GraphKernelError && error.code === 'MODEL_EVIDENCE_REFERENCE_REJECTED') evidenceReferenceValidationFailures += 1;
-          lastError = error instanceof SyntaxError
-            ? modelError('malformed_output', 'Model returned malformed JSON', true)
-            : modelError('schema_violation', 'Model output failed the node schema', true);
+          const failureClass = structuredOutputFailureClassOf(error) ?? (error instanceof SyntaxError
+            ? 'syntactically_invalid_json'
+            : 'schema_violation');
+          structuredOutputFailureClasses.push(failureClass);
+          lastError = error instanceof GraphKernelError && structuredOutputFailureClassOf(error)
+            ? error
+            : failureClass === 'syntactically_invalid_json'
+              ? structuredOutputError(failureClass, 'Model returned syntactically invalid JSON', true)
+              : structuredOutputError(failureClass, 'Model returned JSON that violated the IMPULSO node schema', true);
         }
       }
       const failure = lastError instanceof GraphKernelError
@@ -344,6 +450,7 @@ export class DefaultModelGateway implements ModelGateway {
       throw new GraphKernelError(failure.code, failure.message, failure.recoverable, {
         ...failure.details,
         attempts,
+        providerCalls,
         latencyMs: Date.now() - started,
         inputTokens: inputTokensTotal,
         outputTokens: outputTokensTotal,
@@ -353,6 +460,7 @@ export class DefaultModelGateway implements ModelGateway {
         ...(reconciledCostComplete ? { reconciledCostMicros: reconciledCostTotal.toString() } : {}),
         pricingState: pricing.state,
         budgetWarning,
+        structuredOutputFailureClasses,
       });
     } catch (error) {
       const errorClass = auditErrorClass(error);
@@ -375,8 +483,10 @@ export class DefaultModelGateway implements ModelGateway {
         status: errorClass === 'budget' ? 'budget_stopped' : 'failed',
         errorClass,
         attempts,
+        providerCalls,
         repairAttempts,
         schemaFailures,
+        structuredOutputFailureClasses: [...structuredOutputFailureClasses],
         unsupportedAssertionRejections,
         evidenceReferenceValidationFailures,
         schemaValidFirstResponse: false,
@@ -404,6 +514,19 @@ export class DefaultModelGateway implements ModelGateway {
         providerLatencyMs,
         validationLatencyMs,
         providerRequestId,
+        maximumOutputTokens: input.policy.maximumOutputTokens,
+        diagnosticSource,
+        providerHttpStatus,
+        providerModel,
+        upstreamProvider,
+        routingMetadata,
+        candidateCount,
+        outputPartTypes: [...outputPartTypes],
+        providerContentType,
+        outputMimeType,
+        finishReason,
+        responseCharacterLength,
+        truncated,
         fallbackUsed: input.fallbackUsed,
       });
       throw error;
@@ -415,19 +538,13 @@ export class DefaultModelGateway implements ModelGateway {
   }
 
   private ensureRegistryState(configuration: ModelConfiguration): void {
-    try {
-      this.capabilities.getModel(configuration.providerId, configuration.modelId);
-    } catch (error) {
-      if (!(error instanceof GraphKernelError) || error.code !== 'UNSUPPORTED_MODEL') throw error;
-      this.capabilities.registerModel({
-        providerId: configuration.providerId,
-        modelId: configuration.modelId,
-        capabilities: configuration.latestProbe?.capabilities ?? this.providers.getPreset(configuration.providerId).declaredCapabilities,
-        pricing: configuration.pricing,
-        registeredAt: configuration.createdAt,
-      });
-    }
-    if (configuration.latestProbe) this.capabilities.recordProbe(configuration.latestProbe);
+    const endpoint = resolveProviderEndpoint(this.providers.getPreset(configuration.providerId), configuration.endpoint);
+    this.capabilities.rehydratePersistedProbe({
+      scope: configuration,
+      configuration,
+      endpoint,
+      now: this.now(),
+    });
   }
 
   private async preflightBudget(
@@ -624,11 +741,58 @@ function errorClassOf(error: unknown): import('./types').ModelErrorClass {
 
 function sanitizeModelError(error: unknown): GraphKernelError {
   if (error instanceof GraphKernelError && error.code.startsWith('MODEL_')) {
-    return new GraphKernelError(error.code, error.message, error.recoverable, {
+    const safeDetails: import('../graph-kernel').JsonObject = {
       errorClass: typeof error.details.errorClass === 'string' ? error.details.errorClass : 'provider',
+    };
+    for (const key of [
+      'httpStatus', 'providerCallMade', 'structuredOutputFailureClass', 'schemaKeyword', 'schemaPath',
+      'providerModel', 'candidateCount', 'outputPartTypes', 'providerContentType', 'outputMimeType',
+      'finishReason', 'responseCharacterLength', 'truncated', 'upstreamProvider', 'routingMetadata',
+    ]) {
+      const value = error.details[key];
+      if (value !== undefined) safeDetails[key] = value;
+    }
+    return new GraphKernelError(error.code, error.message, error.recoverable, {
+      ...safeDetails,
     });
   }
   return modelError('provider', 'Model execution failed safely');
+}
+
+function structuredOutputError(
+  failureClass: import('./types').StructuredOutputFailureClass,
+  message: string,
+  recoverable = false,
+): GraphKernelError {
+  const errorClass = failureClass === 'schema_violation' ? 'schema_violation' :
+    failureClass === 'unsupported_schema' || failureClass === 'obsolete_request_parameter'
+      ? 'unsupported_parameter'
+      : 'malformed_output';
+  const code = {
+    syntactically_invalid_json: 'MODEL_STRUCTURED_OUTPUT_INVALID_JSON',
+    schema_violation: 'MODEL_STRUCTURED_OUTPUT_SCHEMA_VIOLATION',
+    wrong_response_part: 'MODEL_STRUCTURED_OUTPUT_WRONG_PART',
+    output_truncated: 'MODEL_STRUCTURED_OUTPUT_TRUNCATED',
+    unsupported_schema: 'MODEL_GEMINI_SCHEMA_UNSUPPORTED',
+    obsolete_request_parameter: 'MODEL_GEMINI_OBSOLETE_PARAMETER',
+    missing_structured_output: 'MODEL_STRUCTURED_OUTPUT_MISSING',
+    other: 'MODEL_STRUCTURED_OUTPUT_OTHER',
+  }[failureClass];
+  return new GraphKernelError(code, message, recoverable, { errorClass, structuredOutputFailureClass: failureClass });
+}
+
+function structuredOutputFailureClassOf(error: unknown): import('./types').StructuredOutputFailureClass | undefined {
+  if (!(error instanceof GraphKernelError)) return undefined;
+  const value = error.details.structuredOutputFailureClass;
+  if (typeof value !== 'string') return undefined;
+  return [
+    'syntactically_invalid_json', 'schema_violation', 'wrong_response_part', 'output_truncated',
+    'unsupported_schema', 'obsolete_request_parameter', 'missing_structured_output', 'other',
+  ].includes(value) ? value as import('./types').StructuredOutputFailureClass : undefined;
+}
+
+function safeInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function repairPrompt(prompt: import('./types').ModelPrompt): import('./types').ModelPrompt {
@@ -677,8 +841,10 @@ function auditFields(value: import('./types').ModelExecutionMetadata) {
     reasoningPolicy: value.reasoningPolicy,
     contextSelection: value.contextSelection,
     attempts: value.attempts,
+    providerCalls: value.providerCalls,
     repairAttempts: value.repairAttempts,
     schemaFailures: value.schemaFailures,
+    structuredOutputFailureClasses: [...value.structuredOutputFailureClasses],
     unsupportedAssertionRejections: value.unsupportedAssertionRejections,
     evidenceReferenceValidationFailures: value.evidenceReferenceValidationFailures,
     schemaValidFirstResponse: value.schemaValidFirstResponse,
@@ -702,6 +868,19 @@ function auditFields(value: import('./types').ModelExecutionMetadata) {
     providerLatencyMs: value.providerLatencyMs,
     validationLatencyMs: value.validationLatencyMs,
     providerRequestId: value.providerRequestId,
+    maximumOutputTokens: value.maximumOutputTokens,
+    diagnosticSource: value.diagnosticSource,
+    providerHttpStatus: value.providerHttpStatus,
+    providerModel: value.providerModel,
+    upstreamProvider: value.upstreamProvider,
+    routingMetadata: value.routingMetadata,
+    candidateCount: value.candidateCount,
+    outputPartTypes: [...value.outputPartTypes],
+    providerContentType: value.providerContentType,
+    outputMimeType: value.outputMimeType,
+    finishReason: value.finishReason,
+    responseCharacterLength: value.responseCharacterLength,
+    truncated: value.truncated,
     fallbackUsed: value.fallbackUsed,
   };
 }

@@ -71,6 +71,10 @@ test('Lane A records real provenance, normalized reasoning, usage, exact micros,
   assert.equal(smoke.tokenUsage.cachedInput, 3);
   assert.equal(smoke.tokenUsage.reasoning, 2);
   assert.equal(smoke.providerReportedCostMicros, '7');
+  assert.equal(smoke.providerCalls, 1);
+  assert.equal(smoke.diagnostics.httpStatus, 200);
+  assert.equal(smoke.diagnostics.finishReason, 'STOP');
+  assert.equal(smoke.diagnostics.responseCharacterLength, 15);
   assert.equal(smoke.fallbackUsed, false);
   const status = await harness.live.status(SCOPE);
   assert.equal(status.smokeCurrent, true);
@@ -104,11 +108,12 @@ test('session-only availability disappears on runtime loss without deleting safe
 
 test('schema failure persists safe failure provenance and never marks Lane A passed', async () => {
   const harness = await configuredHarness([{ text: '{not-json', usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 } }]);
-  await assert.rejects(() => harness.live.runSyntheticSmoke(SCOPE, true), code('MODEL_MALFORMED_OUTPUT'));
+  await assert.rejects(() => harness.live.runSyntheticSmoke(SCOPE, true), code('MODEL_STRUCTURED_OUTPUT_INVALID_JSON'));
   const audits = await harness.repository.listExecutions({ scope: SCOPE, nodeId: 'synthetic_live_smoke' });
   assert.equal(audits.length, 1);
   assert.equal(audits[0]?.status, 'failed');
   assert.equal(audits[0]?.schemaFailures, 1);
+  assert.deepEqual(audits[0]?.structuredOutputFailureClasses, ['syntactically_invalid_json']);
   assert.equal(audits[0]?.outputSchemaValid, false);
   assert.equal((await harness.live.status(SCOPE)).smokeCurrent, false);
 });
@@ -153,6 +158,7 @@ test('bounded repair counts unsupported assertions and preserves no-fallback rou
   });
   assert.equal(result.metadata.attempts, 2);
   assert.equal(result.metadata.repairAttempts, 1);
+  assert.deepEqual(result.metadata.structuredOutputFailureClasses, ['schema_violation']);
   assert.equal(result.metadata.unsupportedAssertionRejections, 1);
   assert.equal(result.metadata.fallbackUsed, false);
   const audit = (await harness.repository.listExecutions({ scope: SCOPE, graphRunId: 'repair-run' }))[0];
@@ -187,12 +193,19 @@ test('operator commands use the local Alpha API and never accept a command-line 
 });
 
 test('migration stores diagnostics but contains no prompt, output, or credential value columns', async () => {
-  const source = await readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0005_p3_ai_002_live_validation.sql'), 'utf8');
-  assert.match(source, /CREATE TABLE model_execution_audits/);
-  assert.match(source, /cached_input_tokens/);
-  assert.match(source, /reasoning_tokens/);
-  assert.match(source, /runtime_instance_id/);
-  assert.doesNotMatch(source, /prompt_text|response_text|api_key|credential_value/i);
+  const [base, diagnostics, zeroCostPolicy] = await Promise.all([
+    '0005_p3_ai_002_live_validation.sql', '0006_p3_ai_002_provider_diagnostics.sql',
+    '0007_p3_ai_002a_zero_cost_policy.sql',
+  ].map((name) => readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', name), 'utf8')));
+  assert.match(base, /CREATE TABLE model_execution_audits/);
+  assert.match(base, /cached_input_tokens/);
+  assert.match(base, /reasoning_tokens/);
+  assert.match(base, /runtime_instance_id/);
+  assert.match(diagnostics, /structured_output_failure_classes_json/);
+  assert.match(diagnostics, /finish_reason/);
+  assert.match(diagnostics, /output_part_types_json/);
+  assert.match(zeroCostPolicy, /routing_metadata_json/);
+  assert.doesNotMatch(`${base}\n${diagnostics}\n${zeroCostPolicy}`, /prompt_text|response_text|api_key|credential_value|authorization_header/i);
 });
 
 interface HarnessOptions {
@@ -226,6 +239,7 @@ async function configuredHarness(outputs: Array<RawModelResult | GraphKernelErro
         outputMicrosPerMillionTokens: BigInt(2_000_000), effectiveAt: NOW, source: 'test-fixture',
       },
     unknownPricingAcknowledged: options.acknowledgeUnknownPricing === true,
+    paidExecutionAcknowledged: options.pricingKnown !== false || options.acknowledgeUnknownPricing === true,
   });
   await configurations.testConnection(SCOPE);
   const gateway = new DefaultModelGateway(
@@ -264,6 +278,13 @@ function smokeResult(): RawModelResult {
       reportedCostMicros: BigInt(7),
     },
     providerRequestId: 'provider-request-safe-id',
+    providerModel: 'live-test-model-version',
+    finishReason: 'STOP',
+    diagnostics: {
+      source: 'provider_response', httpStatus: 200, candidateCount: 1, outputPartTypes: ['text'],
+      providerContentType: 'application/json', outputMimeType: 'application/json',
+      responseCharacterLength: 15, truncated: false,
+    },
   };
 }
 

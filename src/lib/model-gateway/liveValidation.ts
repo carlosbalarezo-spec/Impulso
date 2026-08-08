@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { GraphKernelError } from '../graph-kernel';
 import { modelConfigurationFingerprint, type ModelConfigurationService } from './configurationService';
 import { syntheticLiveSmokePrompt } from './contextSelection';
+import { paidExecutionApprovalMatches } from './defaultPolicy';
+import { effectivePricingVerificationStatus } from './openRouter';
 import type {
   CredentialScope,
   ModelCapabilityRegistry,
@@ -22,7 +24,7 @@ const LIVE_SMOKE_POLICY: NodeModelPolicy = {
   minimumReasoningLevel: 'economy',
   maximumCallCostMicros: BigInt(10_000),
   maximumCostMicros: BigInt(10_000),
-  maximumOutputTokens: 128,
+  maximumOutputTokens: 512,
   timeoutMs: 15_000,
   schemaId: 'impulso_p3_ai_002_live_smoke_v1',
   schema: {
@@ -57,17 +59,29 @@ export class LiveProviderValidationService {
       configuration.liveSmokeFingerprint &&
       configuration.liveSmokeFingerprint === fingerprint,
     );
-    const probeCurrent = Boolean(
-      configuration?.latestProbe?.passed &&
-      Date.parse(configuration.latestProbe.expiresAt) > Date.parse(this.now()),
-    );
-    const missingCapabilities = LIVE_SMOKE_POLICY.minimumCapabilities.filter((key) => (
-      !configuration?.latestProbe || !capabilitySatisfied(configuration.latestProbe.capabilities[key])
-    ));
+    const probeCurrent = configuration ? this.persistedProbeIsEligible(scope, configuration) : false;
+    const missingCapabilities = !probeCurrent
+      ? [...LIVE_SMOKE_POLICY.minimumCapabilities]
+      : LIVE_SMOKE_POLICY.minimumCapabilities.filter((key) => (
+        !configuration?.latestProbe || !capabilitySatisfied(configuration.latestProbe.capabilities[key])
+      ));
     const pricingAcknowledged = configuration?.pricing.state === 'configured' || Boolean(configuration?.unknownPricingAcknowledgedAt);
+    const pricingVerificationStatus = configuration
+      ? effectivePricingVerificationStatus(configuration.pricing, configuration.providerId, configuration.modelId, this.now())
+      : 'UNKNOWN';
+    const paidExecutionActivated = Boolean(configuration && (
+      pricingVerificationStatus === 'VERIFIED_ZERO_COST' || paidExecutionApprovalMatches({
+        configuration,
+        providerId: configuration.providerId,
+        modelId: configuration.modelId,
+        reasoningLevel: configuration.reasoningLevel,
+        pricing: configuration.pricing,
+      })
+    ));
     const readyForSmoke = Boolean(
       configuration?.enabled && credential?.available && credential.verificationStatus === 'verified' &&
-      probeCurrent && missingCapabilities.length === 0 && pricingAcknowledged && !configuration.fallback.enabled,
+      probeCurrent && missingCapabilities.length === 0 && pricingAcknowledged && paidExecutionActivated &&
+      !configuration.fallback.enabled,
     );
     return {
       provider: configuration?.providerId,
@@ -88,6 +102,9 @@ export class LiveProviderValidationService {
         source: configuration.pricing.source,
         effectiveAt: configuration.pricing.effectiveAt,
         acknowledgedAt: configuration.unknownPricingAcknowledgedAt,
+        verificationStatus: pricingVerificationStatus,
+        zeroCostEligible: pricingVerificationStatus === 'VERIFIED_ZERO_COST',
+        paidExecutionActivated,
       } : undefined,
       budgets: configuration ? {
         perCallMicros: (LIVE_SMOKE_POLICY.maximumCallCostMicros ?? LIVE_SMOKE_POLICY.maximumCostMicros).toString(),
@@ -121,13 +138,33 @@ export class LiveProviderValidationService {
     if (configuration.pricing.state !== 'configured' && !configuration.unknownPricingAcknowledgedAt) {
       throw new GraphKernelError('MODEL_PRICING_ACKNOWLEDGEMENT_REQUIRED', 'Unknown or stale pricing requires explicit acknowledgement');
     }
+    const pricingVerificationStatus = effectivePricingVerificationStatus(
+      configuration.pricing,
+      configuration.providerId,
+      configuration.modelId,
+      this.now(),
+    );
+    if (pricingVerificationStatus !== 'VERIFIED_ZERO_COST' && !paidExecutionApprovalMatches({
+      configuration,
+      providerId: configuration.providerId,
+      modelId: configuration.modelId,
+      reasoningLevel: configuration.reasoningLevel,
+      pricing: configuration.pricing,
+    })) {
+      throw new GraphKernelError(
+        'MODEL_PAID_EXECUTION_OPT_IN_REQUIRED',
+        'Live execution requires an exact paid-model activation unless current provider metadata verifies zero cost',
+      );
+    }
     if (configuration.fallback.enabled) {
       throw new GraphKernelError('MODEL_LIVE_FALLBACK_DISABLED', 'Fallback must remain disabled for the live validation smoke');
     }
     const endpoint = configuration.latestProbe?.endpoint;
     if (!endpoint) throw new GraphKernelError('MODEL_CAPABILITY_PROBE_REQUIRED', 'The current endpoint is ambiguous');
     this.providers.getPreset(configuration.providerId);
+    this.capabilities.rehydratePersistedProbe({ scope, configuration, endpoint, now: this.now() });
     this.capabilities.requireEligible({
+      ...scope,
       providerId: configuration.providerId,
       modelId: configuration.modelId,
       endpoint,
@@ -159,7 +196,24 @@ export class LiveProviderValidationService {
       providerReportedCostMicros: execution.metadata.reportedCostMicros?.toString() ?? 'not_reported',
       reconciledCostMicros: execution.metadata.reconciledCostMicros?.toString() ?? 'not_reported',
       latencyMs: execution.metadata.latencyMs,
+      providerCalls: execution.metadata.providerCalls,
       retries: execution.metadata.repairAttempts,
+      diagnostics: {
+        source: execution.metadata.diagnosticSource ?? 'not_reported',
+        httpStatus: execution.metadata.providerHttpStatus ?? 'not_reported',
+        providerModel: execution.metadata.providerModel ?? 'not_reported',
+        upstreamProvider: execution.metadata.upstreamProvider ?? 'not_reported',
+        routingMetadata: execution.metadata.routingMetadata ?? {},
+        candidateCount: execution.metadata.candidateCount ?? 'not_reported',
+        outputPartTypes: execution.metadata.outputPartTypes,
+        providerContentType: execution.metadata.providerContentType ?? 'not_reported',
+        outputMimeType: execution.metadata.outputMimeType ?? 'not_reported',
+        finishReason: execution.metadata.finishReason ?? 'not_reported',
+        responseCharacterLength: execution.metadata.responseCharacterLength ?? 'not_reported',
+        truncated: execution.metadata.truncated,
+        maximumOutputTokens: execution.metadata.maximumOutputTokens,
+        structuredOutputFailureClasses: execution.metadata.structuredOutputFailureClasses,
+      },
       fallbackUsed: execution.metadata.fallbackUsed,
       persisted: true,
     };
@@ -168,6 +222,26 @@ export class LiveProviderValidationService {
   async report(scope: CredentialScope, input: { graphRunId?: string; profileId?: string; nodeId?: string } = {}) {
     const calls = await this.audits.listExecutions({ scope, ...input, limit: 2_000 });
     return summarize(calls);
+  }
+
+  private persistedProbeIsEligible(scope: CredentialScope, configuration: import('./types').ModelConfiguration): boolean {
+    try {
+      const preset = this.providers.getPreset(configuration.providerId);
+      const endpoint = configuration.latestProbe?.endpoint ?? configuration.endpoint ?? preset.baseUrl;
+      if (!endpoint) return false;
+      this.capabilities.rehydratePersistedProbe({ scope, configuration, endpoint, now: this.now() });
+      this.capabilities.requireEligible({
+        ...scope,
+        providerId: configuration.providerId,
+        modelId: configuration.modelId,
+        endpoint,
+        requirements: LIVE_SMOKE_POLICY.minimumCapabilities,
+        now: this.now(),
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -178,7 +252,8 @@ function summarize(calls: ModelExecutionAuditRecord[]) {
   const providers = [...new Set(calls.map((value) => value.providerId))];
   const models = [...new Set(calls.map((value) => value.modelId))];
   const reasoningLevels = [...new Set(calls.map((value) => value.requestedReasoningLevel))];
-  const providerCalls = sum(calls, 'attempts');
+  const providerCalls = calls.reduce((total, value) => total + (value.providerCalls ?? value.attempts), 0);
+  const structuredOutputFailures = calls.flatMap((value) => value.structuredOutputFailureClasses ?? []);
   return {
     provider: providers.length === 1 ? providers[0] : providers,
     model: models.length === 1 ? models[0] : models,
@@ -190,6 +265,34 @@ function summarize(calls: ModelExecutionAuditRecord[]) {
     schemaValidFirstResponses: calls.filter((value) => value.schemaValidFirstResponse).length,
     repairAttempts: sum(calls, 'repairAttempts'),
     schemaFailures: sum(calls, 'schemaFailures'),
+    structuredOutputFailures: Object.fromEntries(
+      [...new Set(structuredOutputFailures)].map((failureClass) => [
+        failureClass,
+        structuredOutputFailures.filter((value) => value === failureClass).length,
+      ]),
+    ),
+    truncatedExecutions: calls.filter((value) => value.truncated).length,
+    safeProviderDiagnostics: calls.map((value) => ({
+      graphRunId: value.graphRunId,
+      status: value.status,
+      source: value.diagnosticSource ?? 'not_reported',
+      httpStatus: value.providerHttpStatus ?? 'not_reported',
+      configuredModel: value.modelId,
+      providerModel: value.providerModel ?? 'not_reported',
+      upstreamProvider: value.upstreamProvider ?? 'not_reported',
+      routingMetadata: value.routingMetadata ?? {},
+      candidateCount: value.candidateCount ?? 'not_reported',
+      outputPartTypes: value.outputPartTypes ?? [],
+      providerContentType: value.providerContentType ?? 'not_reported',
+      outputMimeType: value.outputMimeType ?? 'not_reported',
+      finishReason: value.finishReason ?? 'not_reported',
+      responseCharacterLength: value.responseCharacterLength ?? 'not_reported',
+      maximumOutputTokens: value.maximumOutputTokens ?? 'not_reported',
+      truncated: value.truncated ?? false,
+      structuredOutputFailureClasses: value.structuredOutputFailureClasses ?? [],
+      providerCalls: value.providerCalls ?? value.attempts,
+      repairAttempts: value.repairAttempts,
+    })),
     unsupportedAssertionRejections: sum(calls, 'unsupportedAssertionRejections'),
     evidenceReferenceValidationFailures: sum(calls, 'evidenceReferenceValidationFailures'),
     fallbackCalls: calls.filter((value) => value.fallbackUsed).length,

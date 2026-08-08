@@ -4,6 +4,7 @@ export const PROVIDER_IDS = [
   'openai',
   'anthropic',
   'google-gemini',
+  'openrouter',
   'moonshot-kimi',
   'deepseek',
   'alibaba-qwen',
@@ -20,6 +21,7 @@ export type ReasoningLevel = 'economy' | 'balanced' | 'deep' | 'maximum';
 export type CredentialStorageMode = 'session' | 'encrypted';
 export type CredentialVerificationStatus = 'untested' | 'verified' | 'failed' | 'deleted';
 export type PricingState = 'configured' | 'unknown' | 'stale';
+export type PricingVerificationStatus = 'VERIFIED_ZERO_COST' | 'PAID' | 'UNKNOWN' | 'STALE';
 export type ModelErrorClass =
   | 'authentication'
   | 'rate_limit'
@@ -32,6 +34,18 @@ export type ModelErrorClass =
   | 'configuration'
   | 'capability'
   | 'security';
+
+export type StructuredOutputFailureClass =
+  | 'syntactically_invalid_json'
+  | 'schema_violation'
+  | 'wrong_response_part'
+  | 'output_truncated'
+  | 'unsupported_schema'
+  | 'obsolete_request_parameter'
+  | 'missing_structured_output'
+  | 'other';
+
+export type ProviderDiagnosticSource = 'provider_response' | 'historical_inference';
 
 export type AnamnesisModelCapability =
   | 'adaptive_question'
@@ -65,13 +79,32 @@ export interface ModelPricing {
   currency: 'USD';
   inputMicrosPerMillionTokens?: bigint;
   outputMicrosPerMillionTokens?: bigint;
+  requestMicrosPerRequest?: bigint;
+  reasoningMicrosPerMillionTokens?: bigint;
+  cachedInputReadMicrosPerMillionTokens?: bigint;
+  cachedInputWriteMicrosPerMillionTokens?: bigint;
   effectiveAt?: string;
   source?: string;
+  verification?: {
+    providerId: ModelProviderId;
+    modelId: string;
+    source: string;
+    verifiedAt: string;
+    expiresAt: string;
+    status: PricingVerificationStatus;
+    zeroCostEligible: boolean;
+    existence: 'VERIFIED' | 'UNAVAILABLE' | 'UNKNOWN';
+    reachability: 'REACHABLE' | 'UNREACHABLE' | 'UNKNOWN';
+    supportedParameters: string[];
+    contextWindowTokens?: number;
+    zdrEligibility: 'VERIFIED' | 'INELIGIBLE' | 'UNKNOWN';
+  };
 }
 
 export interface ProviderPreset {
   id: ModelProviderId;
   label: string;
+  credentialOwner: string;
   protocol: ProviderProtocol;
   compatibility: ProviderCompatibilityState;
   baseUrl?: string;
@@ -167,6 +200,14 @@ export interface ModelConfiguration extends CredentialScope {
   warningThresholdBps: number;
   pricing: ModelPricing;
   unknownPricingAcknowledgedAt?: string;
+  paidExecutionApproval?: {
+    providerId: ModelProviderId;
+    modelId: string;
+    reasoningLevel: ReasoningLevel;
+    pricingFingerprint: string;
+    perRunSpendingLimitMicros: bigint;
+    acknowledgedAt: string;
+  };
   enabled: boolean;
   fallback: ExplicitFallbackPolicy;
   latestProbe?: CapabilityProbeResult;
@@ -177,14 +218,24 @@ export interface ModelConfiguration extends CredentialScope {
   updatedAt: string;
 }
 
-export interface SafeModelConfiguration extends Omit<ModelConfiguration, 'perRunSpendingLimitMicros' | 'fallback' | 'pricing'> {
+export interface SafeModelConfiguration extends Omit<ModelConfiguration, 'perRunSpendingLimitMicros' | 'fallback' | 'pricing' | 'paidExecutionApproval'> {
   perRunSpendingLimitMicros: string;
   fallback: Omit<ExplicitFallbackPolicy, 'maximumAdditionalCostMicros'> & {
     maximumAdditionalCostMicros: string;
   };
-  pricing: Omit<ModelPricing, 'inputMicrosPerMillionTokens' | 'outputMicrosPerMillionTokens'> & {
+  pricing: Omit<ModelPricing,
+    'inputMicrosPerMillionTokens' | 'outputMicrosPerMillionTokens' | 'requestMicrosPerRequest' |
+    'reasoningMicrosPerMillionTokens' | 'cachedInputReadMicrosPerMillionTokens' |
+    'cachedInputWriteMicrosPerMillionTokens'> & {
     inputMicrosPerMillionTokens?: string;
     outputMicrosPerMillionTokens?: string;
+    requestMicrosPerRequest?: string;
+    reasoningMicrosPerMillionTokens?: string;
+    cachedInputReadMicrosPerMillionTokens?: string;
+    cachedInputWriteMicrosPerMillionTokens?: string;
+  };
+  paidExecutionApproval?: Omit<NonNullable<ModelConfiguration['paidExecutionApproval']>, 'perRunSpendingLimitMicros'> & {
+    perRunSpendingLimitMicros: string;
   };
 }
 
@@ -247,6 +298,19 @@ export interface RawModelResult {
   providerRequestId?: string;
   providerModel?: string;
   finishReason?: string;
+  diagnostics?: {
+    source: Extract<ProviderDiagnosticSource, 'provider_response'>;
+    httpStatus: number;
+    candidateCount?: number;
+    outputPartTypes: string[];
+    providerContentType?: string;
+    outputMimeType?: string;
+    responseCharacterLength: number;
+    truncated: boolean;
+    upstreamProvider?: string;
+    routingMetadata?: JsonObject;
+    structuredOutputFailureClass?: StructuredOutputFailureClass;
+  };
 }
 
 export interface ModelExecutionMetadata {
@@ -257,6 +321,7 @@ export interface ModelExecutionMetadata {
   graphRunId: string;
   nodeId: string;
   attempts: number;
+  providerCalls: number;
   repairAttempts: number;
   latencyMs: number;
   providerLatencyMs: number;
@@ -279,6 +344,7 @@ export interface ModelExecutionMetadata {
   outputSchemaValid: boolean;
   schemaValidFirstResponse: boolean;
   schemaFailures: number;
+  structuredOutputFailureClasses: StructuredOutputFailureClass[];
   unsupportedAssertionRejections: number;
   evidenceReferenceValidationFailures: number;
   requestedReasoningLevel: ReasoningLevel;
@@ -286,6 +352,19 @@ export interface ModelExecutionMetadata {
   reasoningPolicy: JsonObject;
   contextSelection: ModelContextSelection;
   providerRequestId?: string;
+  maximumOutputTokens: number;
+  diagnosticSource?: ProviderDiagnosticSource;
+  providerHttpStatus?: number;
+  providerModel?: string;
+  upstreamProvider?: string;
+  routingMetadata?: JsonObject;
+  candidateCount?: number;
+  outputPartTypes: string[];
+  providerContentType?: string;
+  outputMimeType?: string;
+  finishReason?: string;
+  responseCharacterLength?: number;
+  truncated: boolean;
   fallbackUsed: boolean;
 }
 
@@ -308,8 +387,10 @@ export interface ModelExecutionAuditRecord extends CredentialScope {
   status: ModelExecutionAuditStatus;
   errorClass?: ModelErrorClass;
   attempts: number;
+  providerCalls?: number;
   repairAttempts: number;
   schemaFailures: number;
+  structuredOutputFailureClasses?: StructuredOutputFailureClass[];
   unsupportedAssertionRejections: number;
   evidenceReferenceValidationFailures: number;
   schemaValidFirstResponse: boolean;
@@ -337,6 +418,19 @@ export interface ModelExecutionAuditRecord extends CredentialScope {
   providerLatencyMs: number;
   validationLatencyMs: number;
   providerRequestId?: string;
+  maximumOutputTokens?: number;
+  diagnosticSource?: ProviderDiagnosticSource;
+  providerHttpStatus?: number;
+  providerModel?: string;
+  upstreamProvider?: string;
+  routingMetadata?: JsonObject;
+  candidateCount?: number;
+  outputPartTypes?: string[];
+  providerContentType?: string;
+  outputMimeType?: string;
+  finishReason?: string;
+  responseCharacterLength?: number;
+  truncated?: boolean;
   fallbackUsed: boolean;
 }
 
@@ -384,8 +478,14 @@ export interface ModelProviderRegistry {
 export interface ModelCapabilityRegistry {
   registerModel(registration: ModelRegistration): void;
   getModel(providerId: ModelProviderId, modelId: string): ModelRegistration;
-  recordProbe(result: CapabilityProbeResult): void;
-  requireEligible(input: {
+  recordProbe(scope: CredentialScope, result: CapabilityProbeResult): void;
+  rehydratePersistedProbe(input: {
+    scope: CredentialScope;
+    configuration: ModelConfiguration;
+    endpoint: string;
+    now: string;
+  }): CapabilityProbeResult;
+  requireEligible(input: CredentialScope & {
     providerId: ModelProviderId;
     modelId: string;
     endpoint: string;

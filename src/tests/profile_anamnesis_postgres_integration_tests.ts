@@ -8,6 +8,7 @@ import {
   PostgresModelGatewayRepository,
   ServerSecretVault,
   disabledFallback,
+  pricingApprovalFingerprint,
 } from '../lib/model-gateway';
 import {
   createProfileAnamnesisGraphDefinition,
@@ -129,6 +130,19 @@ async function modelGatewayPersistenceTests(): Promise<void> {
     );
     pass('encrypted BYOK credential survives repository reconstruction and remains user scoped');
 
+    const persistedPricing = {
+      state: 'configured' as const, currency: 'USD' as const,
+      inputMicrosPerMillionTokens: BigInt(120),
+      outputMicrosPerMillionTokens: BigInt(340),
+      source: 'synthetic-test', effectiveAt: '2026-08-08T10:00:00.000Z',
+      verification: {
+        providerId: 'openai' as const, modelId: 'synthetic-postgres-model', source: 'synthetic-provider-metadata',
+        verifiedAt: '2026-08-08T10:00:00.000Z', expiresAt: '2026-08-09T10:00:00.000Z',
+        status: 'PAID' as const, zeroCostEligible: false, existence: 'VERIFIED' as const,
+        reachability: 'REACHABLE' as const, supportedParameters: ['structured_outputs'],
+        contextWindowTokens: 128_000, zdrEligibility: 'UNKNOWN' as const,
+      },
+    };
     await repository.save({
       tenantId: OWNER.tenantId,
       userId: OWNER.userId,
@@ -138,15 +152,15 @@ async function modelGatewayPersistenceTests(): Promise<void> {
       reasoningLevel: 'deep',
       perRunSpendingLimitMicros: BigInt(1_000),
       warningThresholdBps: 8_000,
-      pricing: {
-        state: 'configured', currency: 'USD',
-        inputMicrosPerMillionTokens: BigInt(120),
-        outputMicrosPerMillionTokens: BigInt(340),
-        source: 'synthetic-test', effectiveAt: '2026-08-08T10:00:00.000Z',
-      },
+      pricing: persistedPricing,
       enabled: true,
       fallback: disabledFallback(),
       unknownPricingAcknowledgedAt: '2026-08-08T10:00:00.000Z',
+      paidExecutionApproval: {
+        providerId: 'openai', modelId: 'synthetic-postgres-model', reasoningLevel: 'deep',
+        pricingFingerprint: pricingApprovalFingerprint(persistedPricing),
+        perRunSpendingLimitMicros: BigInt(1_000), acknowledgedAt: '2026-08-08T10:00:00.000Z',
+      },
       lastSuccessfulLiveSmokeAt: '2026-08-08T10:00:30.000Z',
       liveSmokeFingerprint: 'postgres-live-smoke-fingerprint',
       createdAt: '2026-08-08T10:00:00.000Z',
@@ -157,6 +171,8 @@ async function modelGatewayPersistenceTests(): Promise<void> {
     assert.equal(reconstructedConfiguration?.pricing.outputMicrosPerMillionTokens, BigInt(340));
     assert.equal(reconstructedConfiguration?.fallback.enabled, false);
     assert.equal(reconstructedConfiguration?.unknownPricingAcknowledgedAt, '2026-08-08T10:00:00.000Z');
+    assert.equal(reconstructedConfiguration?.pricing.verification?.status, 'PAID');
+    assert.equal(reconstructedConfiguration?.paidExecutionApproval?.perRunSpendingLimitMicros, BigInt(1_000));
     assert.equal(reconstructedConfiguration?.lastSuccessfulLiveSmokeAt, '2026-08-08T10:00:30.000Z');
     assert.equal(reconstructedConfiguration?.liveSmokeFingerprint, 'postgres-live-smoke-fingerprint');
     pass('provider selection, reasoning, pricing, budget, fallback, and live-smoke policy survive PostgreSQL reconstruction');
@@ -183,12 +199,14 @@ async function modelGatewayPersistenceTests(): Promise<void> {
         excludesSecrets: true,
       },
       status: 'succeeded',
-      attempts: 1,
-      repairAttempts: 0,
-      schemaFailures: 0,
+      attempts: 2,
+      providerCalls: 2,
+      repairAttempts: 1,
+      schemaFailures: 1,
+      structuredOutputFailureClasses: ['output_truncated'],
       unsupportedAssertionRejections: 0,
       evidenceReferenceValidationFailures: 0,
-      schemaValidFirstResponse: true,
+      schemaValidFirstResponse: false,
       outputSchemaValid: true,
       inputTokens: 40,
       outputTokens: 12,
@@ -212,6 +230,19 @@ async function modelGatewayPersistenceTests(): Promise<void> {
       providerLatencyMs: 80,
       validationLatencyMs: 15,
       providerRequestId: 'safe-provider-request-id',
+      maximumOutputTokens: 512,
+      diagnosticSource: 'provider_response',
+      providerHttpStatus: 200,
+      providerModel: 'synthetic-postgres-model-version',
+      upstreamProvider: 'synthetic-upstream',
+      routingMetadata: { provider_slug: 'synthetic-route', zdr: false },
+      candidateCount: 1,
+      outputPartTypes: ['text'],
+      providerContentType: 'application/json; charset=UTF-8',
+      outputMimeType: 'application/json',
+      finishReason: 'STOP',
+      responseCharacterLength: 14,
+      truncated: true,
       fallbackUsed: false,
     });
     const reconstructedAudits = await new PostgresModelGatewayRepository(database).listExecutions({
@@ -225,6 +256,13 @@ async function modelGatewayPersistenceTests(): Promise<void> {
     assert.equal(reconstructedAudits[0]?.reasoningTokens, 4);
     assert.equal(reconstructedAudits[0]?.reconciledCostMicros, BigInt(7));
     assert.equal(reconstructedAudits[0]?.contextSelection.excludesOtherProfiles, true);
+    assert.equal(reconstructedAudits[0]?.providerCalls, 2);
+    assert.deepEqual(reconstructedAudits[0]?.structuredOutputFailureClasses, ['output_truncated']);
+    assert.deepEqual(reconstructedAudits[0]?.outputPartTypes, ['text']);
+    assert.equal(reconstructedAudits[0]?.finishReason, 'STOP');
+    assert.equal(reconstructedAudits[0]?.upstreamProvider, 'synthetic-upstream');
+    assert.deepEqual(reconstructedAudits[0]?.routingMetadata, { provider_slug: 'synthetic-route', zdr: false });
+    assert.equal(reconstructedAudits[0]?.responseCharacterLength, 14);
     const rawAudit = await database.query<{ prompt_count: string; secret_count: string }>(
       `SELECT COUNT(*) FILTER (WHERE column_name IN ('prompt','prompt_json','model_output','output_json','provider_response'))::text AS prompt_count,
               COUNT(*) FILTER (WHERE column_name IN ('secret','api_key','credential_id','ciphertext','authorization_header'))::text AS secret_count
@@ -273,7 +311,7 @@ async function migrationTests(): Promise<void> {
   try {
     const migrator = new ProfileAnamnesisPostgresMigrator(database);
     const clean = await migrator.migrate();
-    assert.equal(clean.applied.length, 5);
+    assert.equal(clean.applied.length, 7);
     pass('migration on a clean real PostgreSQL schema');
     const repeated = await migrator.migrate();
     assert.deepEqual(repeated.applied.map((record) => record.id), clean.applied.map((record) => record.id));

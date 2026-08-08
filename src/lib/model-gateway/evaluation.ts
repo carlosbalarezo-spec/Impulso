@@ -146,7 +146,12 @@ interface EvaluationFailureUsage {
 
 function isSchemaFailure(error: unknown): error is GraphKernelError {
   return error instanceof GraphKernelError &&
-    ['MODEL_SCHEMA_VIOLATION', 'MODEL_MALFORMED_OUTPUT'].includes(error.code);
+    [
+      'MODEL_SCHEMA_VIOLATION', 'MODEL_MALFORMED_OUTPUT',
+      'MODEL_STRUCTURED_OUTPUT_SCHEMA_VIOLATION', 'MODEL_STRUCTURED_OUTPUT_INVALID_JSON',
+      'MODEL_STRUCTURED_OUTPUT_TRUNCATED', 'MODEL_STRUCTURED_OUTPUT_WRONG_PART',
+      'MODEL_STRUCTURED_OUTPUT_MISSING',
+    ].includes(error.code);
 }
 
 function failureUsage(error: GraphKernelError): EvaluationFailureUsage {

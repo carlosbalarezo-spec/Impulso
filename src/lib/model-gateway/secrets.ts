@@ -21,7 +21,23 @@ export interface SecretKeyring {
 
 export type SecretEnvironment = Readonly<Record<string, string | undefined>>;
 
-const SESSION_SECRETS = new Map<string, string>();
+const SESSION_SECRET_STORE = Symbol.for('impulso.model-gateway.session-secrets');
+const processStore = process as typeof process & Record<symbol, unknown>;
+const legacyRouteStore = globalThis as typeof globalThis & Record<symbol, unknown>;
+const existingProcessSecrets = processStore[SESSION_SECRET_STORE];
+const existingRouteSecrets = legacyRouteStore[SESSION_SECRET_STORE];
+const SESSION_SECRETS = existingProcessSecrets instanceof Map
+  ? existingProcessSecrets as Map<string, string>
+  : existingRouteSecrets instanceof Map
+    ? existingRouteSecrets as Map<string, string>
+  : new Map<string, string>();
+if (existingRouteSecrets instanceof Map && existingRouteSecrets !== SESSION_SECRETS) {
+  for (const [key, value] of existingRouteSecrets as Map<string, string>) {
+    if (!SESSION_SECRETS.has(key)) SESSION_SECRETS.set(key, value);
+  }
+}
+processStore[SESSION_SECRET_STORE] = SESSION_SECRETS;
+legacyRouteStore[SESSION_SECRET_STORE] = SESSION_SECRETS;
 
 export class Aes256GcmCipher {
   private readonly keys: Map<string, Uint8Array>;
