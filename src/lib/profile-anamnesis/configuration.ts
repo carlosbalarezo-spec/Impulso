@@ -13,6 +13,7 @@ export interface ProfileAnamnesisConfiguration {
   developmentDemoActor: boolean;
   alphaLocalDemo: boolean;
   deterministicModelDemo: boolean;
+  liveProviderValidation: boolean;
 }
 
 export type ProfileAnamnesisEnvironment = Readonly<Record<string, string | undefined>>;
@@ -35,6 +36,11 @@ export function readProfileAnamnesisConfiguration(
     environment.PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO,
     mode !== 'production' && (mode === 'test' || developmentDemoActor || alphaLocalDemo),
     'PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO',
+  );
+  const liveProviderValidation = parseBoolean(
+    environment.PROFILE_ANAMNESIS_LIVE_PROVIDER_VALIDATION,
+    false,
+    'PROFILE_ANAMNESIS_LIVE_PROVIDER_VALIDATION',
   );
   const requestedPersistence = environment.PROFILE_ANAMNESIS_PERSISTENCE;
   const persistence = requestedPersistence === undefined
@@ -70,6 +76,9 @@ export function readProfileAnamnesisConfiguration(
   if (mode === 'production' && deterministicModelDemo) {
     throw configurationError('Production cannot enable the deterministic model demo');
   }
+  if (liveProviderValidation && (!alphaLocalDemo || persistence !== 'postgres')) {
+    throw configurationError('Live-provider validation is restricted to the local PostgreSQL Alpha pilot');
+  }
 
   return {
     mode,
@@ -89,6 +98,7 @@ export function readProfileAnamnesisConfiguration(
     developmentDemoActor,
     alphaLocalDemo,
     deterministicModelDemo,
+    liveProviderValidation,
   };
 }
 

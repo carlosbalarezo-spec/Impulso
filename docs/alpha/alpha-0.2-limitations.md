@@ -1,5 +1,10 @@
 # Alpha 0.2 limitations
 
+Historical note: these are the P3-UX-001 Alpha 0.2 limitations. Alpha 0.3 adds
+only the live-validation controls and diagnostics documented in
+`alpha-0.3-live-intelligence-pilot.md`; the remaining product and Phase 4
+exclusions still apply.
+
 - Alpha remains a local development pilot with a server-owned demo actor; it is
   not production authentication.
 - The real “Dato contra relato” Profile currently has one approved version and

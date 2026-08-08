@@ -115,7 +115,7 @@ function Assert-AlphaContainerOwnership([pscustomobject]$Settings) {
   $environmentLabel = [string]$labels.PSObject.Properties[$script:AlphaLabelName].Value
   $projectLabel = [string]$labels.PSObject.Properties[$script:AlphaProjectLabelName].Value
   if ($LASTEXITCODE -ne 0 -or $environmentLabel -ne $script:AlphaLabelValue -or $projectLabel -ne $script:AlphaProjectLabelValue) {
-    throw "Container name $($Settings.ContainerName) is not owned by IMPULSO Alpha 0.2; refusing to touch it."
+    throw "Container name $($Settings.ContainerName) is not owned by the IMPULSO Alpha environment; refusing to touch it."
   }
 }
 
@@ -125,7 +125,7 @@ function Assert-AlphaVolumeOwnership([pscustomobject]$Settings) {
   $environmentLabel = [string]$labels.PSObject.Properties[$script:AlphaLabelName].Value
   $projectLabel = [string]$labels.PSObject.Properties[$script:AlphaProjectLabelName].Value
   if ($LASTEXITCODE -ne 0 -or $environmentLabel -ne $script:AlphaLabelValue -or $projectLabel -ne $script:AlphaProjectLabelValue) {
-    throw "Volume name $($Settings.VolumeName) is not owned by IMPULSO Alpha 0.2; refusing to touch it."
+    throw "Volume name $($Settings.VolumeName) is not owned by the IMPULSO Alpha environment; refusing to touch it."
   }
 }
 
@@ -135,7 +135,7 @@ function Assert-AlphaNetworkOwnership([pscustomobject]$Settings) {
   $environmentLabel = [string]$labels.PSObject.Properties[$script:AlphaLabelName].Value
   $projectLabel = [string]$labels.PSObject.Properties[$script:AlphaProjectLabelName].Value
   if ($LASTEXITCODE -ne 0 -or $environmentLabel -ne $script:AlphaLabelValue -or $projectLabel -ne $script:AlphaProjectLabelValue) {
-    throw "Network name $($Settings.NetworkName) is not owned by IMPULSO Alpha 0.2; refusing to touch it."
+    throw "Network name $($Settings.NetworkName) is not owned by the IMPULSO Alpha environment; refusing to touch it."
   }
 }
 
@@ -197,6 +197,7 @@ function Set-AlphaApplicationEnvironment([pscustomobject]$Settings, [ValidateSet
   $env:PROFILE_ANAMNESIS_DEVELOPMENT_DEMO = 'true'
   $env:PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO = 'true'
   $env:PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO = 'true'
+  $env:PROFILE_ANAMNESIS_LIVE_PROVIDER_VALIDATION = 'true'
   $env:PROFILE_ANAMNESIS_DATABASE_URL = "postgresql://$($Settings.DatabaseUser):$($Settings.DatabasePassword)@127.0.0.1:$($Settings.DatabasePort)/$($Settings.DatabaseName)"
   $env:PROFILE_ANAMNESIS_DATABASE_POOL_MAX = '6'
   $env:PROFILE_ANAMNESIS_DATABASE_STATEMENT_TIMEOUT_MS = '15000'
@@ -259,7 +260,7 @@ function Stop-AlphaWebProcess([pscustomobject]$Settings) {
 function Test-AlphaWebHealth([pscustomobject]$Settings) {
   try {
     $health = Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:$($Settings.WebPort)/api/profile-anamnesis/health" -TimeoutSec 4
-    return $health.ok -eq $true -and $health.environment.label -eq 'Alpha 0.2 local demo' -and $health.environment.persistence -eq 'postgres'
+    return $health.ok -eq $true -and $health.environment.label -eq 'Alpha 0.3 Live Intelligence Pilot' -and $health.environment.persistence -eq 'postgres'
   } catch {
     return $false
   }

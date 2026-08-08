@@ -30,6 +30,11 @@ async function main(): Promise<void> {
     [true, true, true, true, true, true],
   );
   pass('all required Windows operator commands are registered');
+  assert.deepEqual(
+    ['status', 'smoke', 'report'].map((name) => packageJson.scripts[`alpha:live:${name}`] !== undefined),
+    [true, true, true],
+  );
+  pass('all opt-in Alpha live validation commands are registered');
 
   assert.match(common, /127\.0\.0\.1:\$\(\$Settings\.DatabasePort\):5432/);
   assert.match(start, /Start-Process[\s\S]*-WindowStyle Hidden/);
@@ -141,14 +146,16 @@ async function main(): Promise<void> {
   assert.match(healthRoute, /interviewEngine: 'deterministic_demo_or_byok'/);
   const client = read(path.join('src', 'app', 'profile-anamnesis-client.tsx'));
   const experience = read(path.join('src', 'app', 'identity-radial', 'identity-radial-experience.tsx'));
-  assert.match(route, /Alpha 0\.2 local demo/);
+  assert.match(route, /Alpha 0\.3 Live Intelligence Pilot/);
   assert.match(client, /persistenceLabel\(state\.environment\.persistence\)/);
   assert.match(client, /gateway BYOK configurable/);
   assert.match(experience, /Guardar y continuar/);
   assert.match(client, /Detalle diagnóstico/);
-  pass('browser readiness reports Alpha mode, persistence, interview status, resume, and diagnostics');
+  assert.match(experience, /providerDataConsent/);
+  assert.match(experience, /contexto de entrevista relevante/);
+  pass('browser readiness reports Alpha 0.3 mode, persistence, consent, interview status, resume, and diagnostics');
 
-  console.log('Alpha 0.2 readiness tests: 12 passed, 0 failed.');
+  console.log('Alpha 0.3 readiness tests: 13 passed, 0 failed.');
 }
 
 function confirmedResetSimulation(): void {

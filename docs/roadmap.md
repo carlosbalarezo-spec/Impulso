@@ -2,8 +2,10 @@
 
 ## Active Authorization
 
-Current authorized activity: P3-UX-001 Identity Radial Ring, an additional
-Phase 3 experience gate for Profile Anamnesis. It is not Phase 4.
+Current authorized activity: P3-AI-002 Live Provider Validation, an additional
+two-stage Phase 3 validation gate for Profile Anamnesis. Credential-free
+technical readiness is implemented; real-provider Stage 1 and human-quality
+Stage 2 remain open. It is not Phase 4.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
@@ -26,6 +28,13 @@ radial projection, deterministic geometry, child-ring navigation, contextual
 desktop/mobile detail, accessible controls, ReviewTask presentation, and
 progress derived from the 19 existing Phase 3 dimensions. It does not add a
 domain migration or editorial cycle.
+
+P3-AI-002 builds Alpha 0.3 — Live Intelligence Pilot on the exact P3-UX-001
+commit `d5c00358606c1ddf41d8ebea3a794a3e9ee6a1e7`. It adds an opt-in synthetic
+real-provider smoke, minimum-context consent, exact live usage/cost/latency
+audits, safe run diagnostics, and a restart/human evaluation protocol. It is
+not complete until one user-selected provider completes a new real Anamnesis
+and the user supplies qualitative feedback.
 
 RCG-001 established `D:\Impulso` as canonical, preserved `D:\Impulso II` as a
 read-only donor snapshot, and separated Profile Anamnesis from the editorial
@@ -158,7 +167,7 @@ Additional completed boundaries:
 - normalized reasoning, node/run cost limits, structured-output/evidence
   validation, settings UI, and private synthetic evaluation.
 
-Explicitly excluded from Phase 3 and P3-UX-001:
+Explicitly excluded from Phase 3, P3-UX-001, and P3-AI-002:
 
 - the future editorial radial navigation and every Phase 4 workflow;
 - production authentication provider, voice, provider-funded billing, or other

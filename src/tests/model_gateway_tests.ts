@@ -732,7 +732,7 @@ function modelRegistration() {
 
 function capabilities(overrides: Partial<ModelCapabilities> = {}): ModelCapabilities {
   return {
-    structuredJson: true, schemaCompliance: true, reasoningControls: true, contextWindowTokens: 128_000,
+    structuredJson: true, schemaCompliance: true, reasoningControls: true, contextCompatibility: true, contextWindowTokens: 128_000,
     maxOutputTokens: 8_000, toolSupport: false, streaming: true, multimodality: ['text'] as Array<'text'>,
     temperature: true, seed: false, tokenUsageReporting: true, costReporting: false, rateLimitHeaders: true,
     unsupportedParameters: ['seed'], ...overrides,

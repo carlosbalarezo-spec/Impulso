@@ -23,7 +23,9 @@ interface ModelSettingsStatus {
       source?: string;
     };
     enabled: boolean;
+    unknownPricingAcknowledgedAt?: string;
     lastSuccessfulTestAt?: string;
+    lastSuccessfulLiveSmokeAt?: string;
     latestProbe?: ProbeResult;
     fallback: {
       enabled: boolean;
@@ -40,6 +42,7 @@ interface ModelSettingsStatus {
     storageMode: 'session' | 'encrypted';
     maskedSuffix: string;
     verificationStatus: string;
+    available: boolean;
     updatedAt: string;
   }>;
   providers: Array<{
@@ -56,9 +59,19 @@ interface ModelSettingsStatus {
     eligible: boolean;
     minimumReasoningLevel: ReasoningLevel;
     maximumCostMicros: string;
+    maximumCallCostMicros: string;
     missingCapabilities: string[];
   }>;
   pricingState: 'configured' | 'unknown' | 'stale';
+  liveValidation: {
+    provenanceMode: 'real_provider' | 'deterministic_demo';
+    readyForSmoke: boolean;
+    readyForHumanAnamnesis: boolean;
+    smokeCurrent: boolean;
+    lastSuccessfulLiveSmokeAt?: string;
+    missingCapabilities: string[];
+    credential?: { storageMode: 'session' | 'encrypted'; available: boolean; verificationStatus: string; maskedSuffix: string };
+  };
 }
 
 interface ProbeResult {
@@ -81,9 +94,11 @@ export default function ModelSettingsPanel() {
   const [apiKey, setApiKey] = useState('');
   const [storageMode, setStorageMode] = useState<'session' | 'encrypted'>('session');
   const [reasoningLevel, setReasoningLevel] = useState<ReasoningLevel>('balanced');
-  const [runLimit, setRunLimit] = useState('1.00');
+  const [runLimit, setRunLimit] = useState('0.50');
   const [inputPrice, setInputPrice] = useState('');
   const [outputPrice, setOutputPrice] = useState('');
+  const [unknownPricingAcknowledged, setUnknownPricingAcknowledged] = useState(false);
+  const [liveCostAcknowledged, setLiveCostAcknowledged] = useState(false);
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   const [fallbackProvider, setFallbackProvider] = useState<ProviderId>('openai');
   const [fallbackModel, setFallbackModel] = useState('');
@@ -106,6 +121,7 @@ export default function ModelSettingsPanel() {
     setRunLimit(microsToDollars(config.perRunSpendingLimitMicros));
     setInputPrice(config.pricing.inputMicrosPerMillionTokens ? microsToDollars(config.pricing.inputMicrosPerMillionTokens) : '');
     setOutputPrice(config.pricing.outputMicrosPerMillionTokens ? microsToDollars(config.pricing.outputMicrosPerMillionTokens) : '');
+    setUnknownPricingAcknowledged(Boolean(config.unknownPricingAcknowledgedAt));
     setFallbackEnabled(config.fallback.enabled);
     setFallbackLimit(microsToDollars(config.fallback.maximumAdditionalCostMicros));
     setRoutingConsent(config.fallback.dataRoutingConsent);
@@ -174,6 +190,7 @@ export default function ModelSettingsPanel() {
           inputMicrosPerMillionTokens: dollarsToMicros(inputPrice),
           outputMicrosPerMillionTokens: dollarsToMicros(outputPrice),
         } : { state: 'unknown', currency: 'USD' },
+        unknownPricingAcknowledged: !inputPrice && !outputPrice && unknownPricingAcknowledged,
         fallback: fallbackEnabled ? {
           enabled: true,
           routes: [{ providerId: fallbackProvider, modelId: fallbackModel.trim(), credentialId: fallbackCredential, endpoint: fallbackEndpoint.trim() || undefined }],
@@ -205,6 +222,22 @@ export default function ModelSettingsPanel() {
       setMessage({ kind: body.probe.passed ? 'success' : 'error', text: body.probe.passed ? 'Conexión y salida estructurada validadas.' : 'El modelo no superó la prueba de capacidades.' });
     } catch (error) {
       setMessage({ kind: 'error', text: error instanceof Error ? error.message : 'La prueba falló.' });
+    } finally { setBusy(false); }
+  }
+
+  async function runLiveSmoke() {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const body = await liveCommand({ action: 'synthetic_smoke', costAcknowledged: liveCostAcknowledged });
+      setLiveCostAcknowledged(false);
+      await load();
+      setMessage({
+        kind: 'success',
+        text: `Lane A superada con modelo real: ${body.smoke.provider}/${body.smoke.model} · ${body.smoke.latencyMs} ms.`,
+      });
+    } catch (error) {
+      setMessage({ kind: 'error', text: error instanceof Error ? error.message : 'La prueba live falló.' });
     } finally { setBusy(false); }
   }
 
@@ -258,6 +291,7 @@ export default function ModelSettingsPanel() {
               <label>Tokens de entrada<input inputMode="decimal" value={inputPrice} onChange={(event) => setInputPrice(event.target.value)} pattern="\d+(\.\d{1,6})?" placeholder="Desconocido" /></label>
               <label>Tokens de salida<input inputMode="decimal" value={outputPrice} onChange={(event) => setOutputPrice(event.target.value)} pattern="\d+(\.\d{1,6})?" placeholder="Desconocido" /></label>
             </div>
+            {!inputPrice && !outputPrice && <label className="checkbox-label"><input type="checkbox" checked={unknownPricingAcknowledged} onChange={(event) => setUnknownPricingAcknowledged(event.target.checked)} required /> Reconozco que el precio del modelo es desconocido; el costo real puede no estimarse antes de la llamada.</label>}
           </fieldset>
           <fieldset className="fallback-settings">
             <legend>Fallback explícito</legend>
@@ -275,19 +309,24 @@ export default function ModelSettingsPanel() {
           <div className="settings-actions">
             <button type="submit" disabled={busy}>Guardar configuración</button>
             <button type="button" className="secondary" onClick={testConnection} disabled={busy || !status?.configuration}>Probar conexión</button>
+            <button type="button" className="secondary" onClick={runLiveSmoke} disabled={busy || !status?.liveValidation.readyForSmoke || !liveCostAcknowledged}>Ejecutar Lane A live</button>
             <button type="button" className="secondary" onClick={disableProvider} disabled={busy || !status?.configuration?.enabled}>Desactivar</button>
             <button type="button" className="danger" onClick={deleteCredential} disabled={busy || !activeCredential}>Eliminar credencial</button>
           </div>
+          <label className="checkbox-label"><input type="checkbox" checked={liveCostAcknowledged} onChange={(event) => setLiveCostAcknowledged(event.target.checked)} /> Entiendo que Lane A enviará un fixture sintético al proveedor real y puede generar un costo pequeño.</label>
         </form>
         <section className="model-status-grid" aria-label="Estado del modelo">
           <StatusItem label="Proveedor" value={selectedProvider?.label ?? 'Sin seleccionar'} />
           <StatusItem label="Modelo" value={status?.configuration?.modelId ?? 'Sin configurar'} />
           <StatusItem label="Razonamiento" value={status?.configuration ? REASONING_LABELS[status.configuration.reasoningLevel] : '—'} />
-          <StatusItem label="Credencial" value={providerCredentials.find((item) => item.id === activeCredential)?.verificationStatus ?? 'sin credencial'} />
+          <StatusItem label="Credencial" value={credentialLabel(providerCredentials.find((item) => item.id === activeCredential))} />
           <StatusItem label="Costo estimado" value={pricingLabel(status)} />
           <StatusItem label="Última prueba" value={status?.configuration?.lastSuccessfulTestAt ? formatDate(status.configuration.lastSuccessfulTestAt) : 'Nunca'} />
           <StatusItem label="Fallback" value={status?.configuration?.fallback.enabled ? 'Configurado explícitamente' : 'Desactivado'} />
+          <StatusItem label="Proveniencia" value={status?.liveValidation.provenanceMode === 'real_provider' ? 'Modelo real configurado' : 'Modo determinista explícito'} />
+          <StatusItem label="Lane A" value={status?.liveValidation.smokeCurrent ? `Superada · ${formatDate(status.liveValidation.lastSuccessfulLiveSmokeAt!)}` : 'Pendiente'} />
         </section>
+        {status?.liveValidation.credential?.storageMode === 'session' && !status.liveValidation.credential.available && <p className="notice error" role="alert">La credencial Session only expiró con el runtime. Vuelve a introducirla aquí y repite la prueba de conexión; nunca la pegues en Codex.</p>}
         {status?.configuration?.latestProbe && <section className="capability-results">
           <h3>Validación de capacidades</h3>
           <p>{status.configuration.latestProbe.passed ? 'Probe vigente y satisfactorio.' : 'Probe fallido; el modelo no es elegible.'} · {status.configuration.latestProbe.latencyMs} ms</p>
@@ -305,6 +344,23 @@ async function command(payload: Record<string, unknown>) {
   const body = await response.json() as { ok: boolean; error?: { message: string } };
   if (!response.ok || !body.ok) throw new Error(body.error?.message ?? 'La operación no pudo completarse.');
   return body;
+}
+
+async function liveCommand(payload: Record<string, unknown>) {
+  const response = await fetch('/api/alpha-live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  const body = await response.json() as {
+    ok: boolean;
+    error?: { message: string };
+    smoke: { provider: string; model: string; latencyMs: number };
+  };
+  if (!response.ok || !body.ok) throw new Error(body.error?.message ?? 'La operación live no pudo completarse.');
+  return body;
+}
+
+function credentialLabel(value: ModelSettingsStatus['credentials'][number] | undefined): string {
+  if (!value) return 'sin credencial';
+  if (!value.available) return `${value.verificationStatus} · reconexión requerida`;
+  return `${value.verificationStatus} · ${value.storageMode === 'session' ? 'Session only' : 'Encrypted at rest'}`;
 }
 
 function dollarsToMicros(value: string): string {

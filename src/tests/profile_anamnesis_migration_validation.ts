@@ -51,6 +51,13 @@ const modelGatewayMigrationPath = path.join(
   'profile-anamnesis',
   '0004_p3_ai_001_model_gateway.sql',
 );
+const liveValidationMigrationPath = path.join(
+  process.cwd(),
+  'db',
+  'migrations',
+  'profile-anamnesis',
+  '0005_p3_ai_002_live_validation.sql',
+);
 const sql = fs.readFileSync(migrationPath, 'utf8');
 const adapter = fs.readFileSync(adapterPath, 'utf8');
 const operationalSql = fs.readFileSync(operationalMigrationPath, 'utf8');
@@ -58,6 +65,7 @@ const migrationRunner = fs.readFileSync(migrationRunnerPath, 'utf8');
 const operationalStore = fs.readFileSync(operationalStorePath, 'utf8');
 const runtime = fs.readFileSync(runtimePath, 'utf8');
 const modelGatewaySql = fs.readFileSync(modelGatewayMigrationPath, 'utf8');
+const liveValidationSql = fs.readFileSync(liveValidationMigrationPath, 'utf8');
 
 assert.match(sql, /CREATE TABLE profile_anamnesis_documents \(/);
 assert.match(sql, /tenant_id text PRIMARY KEY/);
@@ -92,4 +100,15 @@ assert.match(modelGatewaySql, /CREATE TABLE model_node_usage \(/);
 assert.match(modelGatewaySql, /PRIMARY KEY \(tenant_id, user_id, credential_id\)/);
 assert.match(modelGatewaySql, /FOREIGN KEY \(tenant_id, user_id, credential_id\)/);
 
-console.log('[PASS] migration validation: Phase 3 aggregate, operational stores, runner invariants, and P3-AI-001 BYOK persistence are explicit');
+assert.match(liveValidationSql, /ADD COLUMN unknown_pricing_acknowledged_at timestamptz/);
+assert.match(liveValidationSql, /ADD COLUMN last_successful_live_smoke_at timestamptz/);
+assert.match(liveValidationSql, /CREATE TABLE model_execution_audits \(/);
+assert.match(liveValidationSql, /runtime_instance_id text NOT NULL/);
+assert.match(liveValidationSql, /context_selection_json jsonb NOT NULL/);
+assert.match(liveValidationSql, /cached_input_tokens integer/);
+assert.match(liveValidationSql, /reasoning_tokens integer/);
+assert.match(liveValidationSql, /estimated_cost_micros numeric\(20,0\)/);
+assert.match(liveValidationSql, /provider_latency_ms integer NOT NULL/);
+assert.doesNotMatch(liveValidationSql, /prompt_json|output_json|credential_id|secret|ciphertext/);
+
+console.log('[PASS] migration validation: Phase 3 aggregate, operational stores, BYOK persistence, and safe P3-AI-002 live audit persistence are explicit');

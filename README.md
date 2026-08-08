@@ -1,6 +1,6 @@
 # IMPULSO
 
-## Alpha 0.1 local Profile Anamnesis pilot
+## Alpha 0.3 local Live Intelligence Pilot
 
 With Docker Desktop running and the approved `postgres:17-alpine` image available locally:
 
@@ -8,7 +8,7 @@ With Docker Desktop running and the approved `postgres:17-alpine` image availabl
 npm.cmd run alpha:start
 ```
 
-Open `http://127.0.0.1:3101`. Stop safely with `npm.cmd run alpha:stop`; PostgreSQL data is preserved. See [the Alpha test guide](docs/alpha/alpha-0.1-identity-test-guide.md) for prerequisites, the complete human protocol, smoke testing, limitations, and the confirmation-gated reset command.
+Open `http://127.0.0.1:3101`. Stop safely with `npm.cmd run alpha:stop`; PostgreSQL data is preserved. For the opt-in real-provider sequence, privacy boundary, restart test, and human review use the [Alpha 0.3 pilot guide](docs/alpha/alpha-0.3-live-intelligence-pilot.md). Credential-free use may remain explicitly deterministic.
 
 P3-AI-001 adds an optional server-owned BYOK model gateway to that existing
 Alpha surface. Expand **Proveedor de modelo** to configure an exact provider,
@@ -19,14 +19,23 @@ failed real provider never silently falls back to it. See the
 [security model](docs/ai/byok-security-model.md), and
 [operations guide](docs/ai/provider-operations.md).
 
+P3-AI-002 adds safe readiness for one user-selected real provider: a no-private-
+data Lane A smoke, minimum-context consent for a newly created Profile, exact
+usage/cost/latency diagnostics, PostgreSQL audit evidence, and the required
+restart and human-quality protocols. Core tests stay credential-free. Enter an
+API key only in the local BYOK form—never in chat or a command argument. The
+[P3-AI-002 closure report](docs/p3-ai-002-closure-report.md) remains open until
+real technical and human evidence exists.
+
 IMPULSO is being refounded as a production-grade agentic platform whose primary
 architectural unit is a typed, stateful, observable execution graph. Agents are
 constrained workers assigned to graph nodes; the graph owns control flow, state,
 branching, retries, budgets, checkpoints, human review, recovery, auditability,
 provenance, and termination.
 
-The local repository is the source of truth. Phases 1–3, P3-OG-001, Alpha 0.1
-Identity readiness, and P3-AI-001 are implemented in their dedicated history.
+The local repository is the source of truth. Phases 1–3, P3-OG-001, Alpha 0.1,
+P3-AI-001, and P3-UX-001 are implemented in their dedicated history; P3-AI-002
+technical readiness is prepared but its two live closure stages remain open.
 Phase 4 has not begun and requires explicit user authorization.
 
 ## Phase 0 Status
@@ -121,7 +130,9 @@ npm.cmd run test
 npm.cmd run test:video
 npm.cmd run test:sources
 npm.cmd run test:model-gateway
+npm.cmd run test:live-provider-validation
 npm.cmd run lint:model-gateway
+npm.cmd run lint:live-provider-validation
 npm.cmd run scan:model-gateway-sensitive-logs
 npx.cmd tsc --noEmit
 npm.cmd run lint
@@ -135,6 +146,6 @@ tests that require them fail before exercising assertions.
 
 ## Phase Gate
 
-P3-AI-001 does not authorize Phase 4, the circular Identity UI, editorial
-workflows, radial navigation, source discovery, scripts, video, publishing,
-analytics, or learning.
+P3-AI-002 does not authorize Phase 4, editorial workflows, source discovery,
+scripts, video, publishing, analytics, learning, or the future editorial radial
+workspace.

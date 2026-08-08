@@ -1,4 +1,4 @@
-import type { GraphRunSnapshot, ReviewAction } from '../graph-kernel';
+import type { GraphRunSnapshot, JsonObject, ReviewAction } from '../graph-kernel';
 
 export const PROFILE_ANAMNESIS_GRAPH_ID = 'profile_anamnesis';
 export const PROFILE_ANAMNESIS_GRAPH_VERSION = 'v1.0.0';
@@ -366,7 +366,28 @@ export interface AnamnesisModelExecutionMetadata {
   pricingState: 'configured' | 'unknown' | 'stale';
   budgetWarning: boolean;
   attempts: number;
+  repairAttempts: number;
   latencyMs: number;
+  providerLatencyMs: number;
+  validationLatencyMs: number;
+  providerInputTokens?: number;
+  providerOutputTokens?: number;
+  providerTotalTokens?: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
+  schemaValidFirstResponse: boolean;
+  schemaFailures: number;
+  unsupportedAssertionRejections: number;
+  evidenceReferenceValidationFailures: number;
+  requestedReasoningLevel: 'economy' | 'balanced' | 'deep' | 'maximum';
+  effectiveReasoningLevel: 'economy' | 'balanced' | 'deep' | 'maximum';
+  reasoningPolicy: JsonObject;
+  contextSelection: {
+    policyId: string;
+    includedRecordCounts: Record<string, number>;
+    excludesOtherProfiles: true;
+    excludesSecrets: true;
+  };
   outputSchemaValid: boolean;
   fallbackUsed: boolean;
 }

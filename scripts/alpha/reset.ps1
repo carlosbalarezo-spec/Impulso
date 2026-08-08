@@ -24,7 +24,7 @@ try {
   Start-AlphaDatabase $settings
   Invoke-AlphaMigrations $settings 'apply'
   Invoke-AlphaMigrations $settings 'validate'
-  Write-Host 'Alpha 0.2 data was reset only after confirmation. A new empty isolated Alpha database is ready.'
+  Write-Host 'Alpha 0.3 data was reset only after confirmation. A new empty isolated Alpha database is ready.'
 } catch {
   Write-Error $_.Exception.Message
   exit 1

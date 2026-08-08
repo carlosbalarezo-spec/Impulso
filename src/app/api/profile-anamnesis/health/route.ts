@@ -26,10 +26,11 @@ export async function GET() {
     return NextResponse.json({
       ...health,
       environment: {
-        label: configuration.alphaLocalDemo ? 'Alpha 0.2 local demo' : 'Development demo',
+        label: configuration.liveProviderValidation ? 'Alpha 0.3 Live Intelligence Pilot' : configuration.alphaLocalDemo ? 'Alpha 0.2 local demo' : 'Development demo',
         persistence: configuration.persistence,
         interviewEngine: 'deterministic_demo_or_byok',
         serverOwnedActor: configuration.developmentDemoActor,
+        liveProviderValidation: configuration.liveProviderValidation,
       },
     }, { status: health.ok ? 200 : 503 });
   } catch (error) {

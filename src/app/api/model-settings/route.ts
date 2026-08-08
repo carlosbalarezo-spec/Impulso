@@ -69,6 +69,7 @@ export async function POST(request: NextRequest) {
           perRunSpendingLimitMicros: parseMicros(body.perRunSpendingLimitMicros),
           warningThresholdBps: body.warningThresholdBps === undefined ? 8_000 : parseBasisPoints(body.warningThresholdBps),
           pricing: parsePricing(body.pricing),
+          unknownPricingAcknowledged: body.unknownPricingAcknowledged === true,
           enabled: true,
           fallback,
         });
@@ -103,9 +104,16 @@ async function safeStatus(runtimeValue: Awaited<ReturnType<typeof getModelGatewa
     eligible: Boolean(probe?.passed && policy.minimumCapabilities.every((key) => capabilitySatisfied(probe.capabilities[key]))),
     minimumReasoningLevel: policy.minimumReasoningLevel,
     maximumCostMicros: policy.maximumCostMicros.toString(),
+    maximumCallCostMicros: (policy.maximumCallCostMicros ?? policy.maximumCostMicros).toString(),
     missingCapabilities: policy.minimumCapabilities.filter((key) => !probe || !capabilitySatisfied(probe.capabilities[key])),
   }));
-  return { ok: true, ...status, eligibility, pricingState: status.configuration?.pricing.state ?? 'unknown' as const };
+  return {
+    ok: true,
+    ...status,
+    eligibility,
+    pricingState: status.configuration?.pricing.state ?? 'unknown' as const,
+    liveValidation: await runtimeValue.liveValidation.status(actor),
+  };
 }
 
 async function resolveOwner(request: NextRequest) {

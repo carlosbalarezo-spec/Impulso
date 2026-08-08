@@ -63,6 +63,7 @@ const configuration: ProfileAnamnesisConfiguration = {
   developmentDemoActor: false,
   alphaLocalDemo: false,
   deterministicModelDemo: true,
+  liveProviderValidation: false,
 };
 
 const passed: string[] = [];
@@ -145,6 +146,9 @@ async function modelGatewayPersistenceTests(): Promise<void> {
       },
       enabled: true,
       fallback: disabledFallback(),
+      unknownPricingAcknowledgedAt: '2026-08-08T10:00:00.000Z',
+      lastSuccessfulLiveSmokeAt: '2026-08-08T10:00:30.000Z',
+      liveSmokeFingerprint: 'postgres-live-smoke-fingerprint',
       createdAt: '2026-08-08T10:00:00.000Z',
       updatedAt: '2026-08-08T10:00:00.000Z',
     });
@@ -152,7 +156,84 @@ async function modelGatewayPersistenceTests(): Promise<void> {
     assert.equal(reconstructedConfiguration?.perRunSpendingLimitMicros, BigInt(1_000));
     assert.equal(reconstructedConfiguration?.pricing.outputMicrosPerMillionTokens, BigInt(340));
     assert.equal(reconstructedConfiguration?.fallback.enabled, false);
-    pass('provider selection, reasoning, pricing, budget, and fallback policy survive PostgreSQL reconstruction');
+    assert.equal(reconstructedConfiguration?.unknownPricingAcknowledgedAt, '2026-08-08T10:00:00.000Z');
+    assert.equal(reconstructedConfiguration?.lastSuccessfulLiveSmokeAt, '2026-08-08T10:00:30.000Z');
+    assert.equal(reconstructedConfiguration?.liveSmokeFingerprint, 'postgres-live-smoke-fingerprint');
+    pass('provider selection, reasoning, pricing, budget, fallback, and live-smoke policy survive PostgreSQL reconstruction');
+
+    await repository.recordExecution({
+      id: 'postgres-live-audit-001',
+      tenantId: OWNER.tenantId,
+      userId: OWNER.userId,
+      runtimeInstanceId: 'runtime-before-restart',
+      profileId: 'profile-live-audit',
+      graphRunId: 'run-live-audit',
+      nodeId: 'adaptive-question',
+      providerId: 'openai',
+      modelId: 'synthetic-postgres-model',
+      protocol: 'openai-responses',
+      capability: 'adaptive_question',
+      requestedReasoningLevel: 'deep',
+      effectiveReasoningLevel: 'deep',
+      reasoningPolicy: { effort: 'high' },
+      contextSelection: {
+        policyId: 'p3-ai-002-minimum-relevant-context-v1',
+        includedRecordCounts: { evidence: 2, gaps: 1 },
+        excludesOtherProfiles: true,
+        excludesSecrets: true,
+      },
+      status: 'succeeded',
+      attempts: 1,
+      repairAttempts: 0,
+      schemaFailures: 0,
+      unsupportedAssertionRejections: 0,
+      evidenceReferenceValidationFailures: 0,
+      schemaValidFirstResponse: true,
+      outputSchemaValid: true,
+      inputTokens: 40,
+      outputTokens: 12,
+      totalTokens: 52,
+      providerInputTokens: 40,
+      providerOutputTokens: 12,
+      providerTotalTokens: 52,
+      cachedInputTokens: 8,
+      reasoningTokens: 4,
+      estimatedCostMicros: BigInt(7),
+      reconciledCostMicros: BigInt(7),
+      pricingState: 'configured',
+      pricingSource: 'synthetic-test',
+      pricingEffectiveAt: '2026-08-08T10:00:00.000Z',
+      budgetWarning: false,
+      requestStartedAt: '2026-08-08T10:01:00.000Z',
+      providerCompletedAt: '2026-08-08T10:01:00.080Z',
+      validationCompletedAt: '2026-08-08T10:01:00.095Z',
+      completedAt: '2026-08-08T10:01:00.100Z',
+      latencyMs: 100,
+      providerLatencyMs: 80,
+      validationLatencyMs: 15,
+      providerRequestId: 'safe-provider-request-id',
+      fallbackUsed: false,
+    });
+    const reconstructedAudits = await new PostgresModelGatewayRepository(database).listExecutions({
+      scope: OWNER,
+      graphRunId: 'run-live-audit',
+      limit: 5,
+    });
+    assert.equal(reconstructedAudits.length, 1);
+    assert.equal(reconstructedAudits[0]?.runtimeInstanceId, 'runtime-before-restart');
+    assert.equal(reconstructedAudits[0]?.cachedInputTokens, 8);
+    assert.equal(reconstructedAudits[0]?.reasoningTokens, 4);
+    assert.equal(reconstructedAudits[0]?.reconciledCostMicros, BigInt(7));
+    assert.equal(reconstructedAudits[0]?.contextSelection.excludesOtherProfiles, true);
+    const rawAudit = await database.query<{ prompt_count: string; secret_count: string }>(
+      `SELECT COUNT(*) FILTER (WHERE column_name IN ('prompt','prompt_json','model_output','output_json','provider_response'))::text AS prompt_count,
+              COUNT(*) FILTER (WHERE column_name IN ('secret','api_key','credential_id','ciphertext','authorization_header'))::text AS secret_count
+       FROM information_schema.columns
+       WHERE table_schema=current_schema() AND table_name='model_execution_audits'`,
+    );
+    assert.equal(rawAudit.rows[0]?.prompt_count, '0');
+    assert.equal(rawAudit.rows[0]?.secret_count, '0');
+    pass('safe live execution provenance, usage, cost, context, and runtime identity survive PostgreSQL reconstruction');
 
     const warning = await repository.reserve({
       scope: OWNER, runId: 'postgres-model-run', nodeId: 'postgres-model-node',
@@ -192,7 +273,7 @@ async function migrationTests(): Promise<void> {
   try {
     const migrator = new ProfileAnamnesisPostgresMigrator(database);
     const clean = await migrator.migrate();
-    assert.equal(clean.applied.length, 4);
+    assert.equal(clean.applied.length, 5);
     pass('migration on a clean real PostgreSQL schema');
     const repeated = await migrator.migrate();
     assert.deepEqual(repeated.applied.map((record) => record.id), clean.applied.map((record) => record.id));

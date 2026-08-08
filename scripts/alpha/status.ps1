@@ -2,7 +2,7 @@
 
 try {
   if (-not (Test-AlphaInitialized)) {
-    Write-Host 'Alpha 0.2 local status'
+    Write-Host 'Alpha 0.3 local status'
     Write-Host '  PostgreSQL: not initialized'
     Write-Host '  Migrations: not applied'
     Write-Host '  Web: stopped'
@@ -33,7 +33,7 @@ try {
   }
   $webProcess = Get-AlphaWebProcess $settings
   $webState = if ($null -eq $webProcess) { 'stopped' } elseif (Test-AlphaWebHealth $settings) { 'ready' } else { 'running but not ready' }
-  Write-Host 'Alpha 0.2 local status'
+  Write-Host 'Alpha 0.3 local status'
   Write-Host "  PostgreSQL: $databaseState"
   Write-Host "  Migrations: $migrationState"
   Write-Host "  Web: $webState"

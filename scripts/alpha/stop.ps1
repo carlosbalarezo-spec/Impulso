@@ -2,7 +2,7 @@
 
 try {
   if (-not (Test-AlphaInitialized)) {
-    Write-Host 'Alpha 0.2 is not initialized; nothing was stopped and no data was changed.'
+    Write-Host 'Alpha 0.3 is not initialized; nothing was stopped and no data was changed.'
     exit 0
   }
   $settings = Get-AlphaSettings
@@ -16,7 +16,7 @@ try {
       if ($LASTEXITCODE -ne 0) { throw 'Unable to stop the isolated Alpha PostgreSQL container.' }
     }
   }
-  Write-Host 'Alpha 0.2 application and PostgreSQL are stopped. The isolated PostgreSQL volume was preserved.'
+  Write-Host 'Alpha 0.3 application and PostgreSQL are stopped. The isolated PostgreSQL volume was preserved.'
 } catch {
   Write-Error $_.Exception.Message
   exit 1

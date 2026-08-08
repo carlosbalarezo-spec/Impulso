@@ -119,7 +119,12 @@ export class AnthropicMessagesAdapter extends HttpModelAdapter {
     const outputTokens = numberValue(usage.output_tokens);
     return {
       text,
-      usage: tokenUsage(inputTokens, outputTokens),
+      usage: tokenUsage(
+        inputTokens,
+        outputTokens,
+        undefined,
+        numberValue(usage.cache_read_input_tokens),
+      ),
       providerRequestId: stringValue(response.id),
       providerModel: stringValue(response.model),
       finishReason: stringValue(response.stop_reason),
@@ -158,7 +163,13 @@ export class GoogleGenerateContentAdapter extends HttpModelAdapter {
     const outputTokens = numberValue(usage.candidatesTokenCount);
     return {
       text,
-      usage: tokenUsage(inputTokens, outputTokens, numberValue(usage.totalTokenCount)),
+      usage: tokenUsage(
+        inputTokens,
+        outputTokens,
+        numberValue(usage.totalTokenCount),
+        numberValue(usage.cachedContentTokenCount),
+        numberValue(usage.thoughtsTokenCount),
+      ),
       providerRequestId: stringValue(response.responseId),
       providerModel: stringValue(response.modelVersion),
       finishReason: first ? stringValue(first.finishReason) : undefined,
@@ -262,21 +273,37 @@ function openAiOutputText(value: unknown): string | undefined {
 
 function openAiUsage(value: unknown): RawModelUsage {
   if (!isJsonObject(value)) return {};
+  const inputDetails = isJsonObject(value.input_tokens_details)
+    ? value.input_tokens_details
+    : isJsonObject(value.prompt_tokens_details) ? value.prompt_tokens_details : {};
+  const outputDetails = isJsonObject(value.output_tokens_details)
+    ? value.output_tokens_details
+    : isJsonObject(value.completion_tokens_details) ? value.completion_tokens_details : {};
   return {
     ...tokenUsage(
-    numberValue(value.input_tokens) ?? numberValue(value.prompt_tokens),
-    numberValue(value.output_tokens) ?? numberValue(value.completion_tokens),
-    numberValue(value.total_tokens),
+      numberValue(value.input_tokens) ?? numberValue(value.prompt_tokens),
+      numberValue(value.output_tokens) ?? numberValue(value.completion_tokens),
+      numberValue(value.total_tokens),
+      numberValue(inputDetails.cached_tokens),
+      numberValue(outputDetails.reasoning_tokens),
     ),
     reportedCostMicros: bigintValue(value.reported_cost_micros) ?? bigintValue(value.cost_micros),
   };
 }
 
-function tokenUsage(inputTokens?: number, outputTokens?: number, totalTokens?: number): RawModelUsage {
+function tokenUsage(
+  inputTokens?: number,
+  outputTokens?: number,
+  totalTokens?: number,
+  cachedInputTokens?: number,
+  reasoningTokens?: number,
+): RawModelUsage {
   return {
     inputTokens,
     outputTokens,
     totalTokens: totalTokens ?? (inputTokens !== undefined && outputTokens !== undefined ? inputTokens + outputTokens : undefined),
+    ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
   };
 }
 

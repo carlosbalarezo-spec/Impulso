@@ -46,6 +46,7 @@ export interface ModelCapabilities {
   structuredJson: boolean;
   schemaCompliance: boolean;
   reasoningControls: boolean;
+  contextCompatibility: boolean;
   contextWindowTokens?: number;
   maxOutputTokens?: number;
   toolSupport: boolean;
@@ -138,6 +139,7 @@ export interface CredentialRecord extends CredentialScope {
 }
 
 export type SafeCredentialRecord = Omit<CredentialRecord, 'ciphertext' | 'encryption'> & {
+  available: boolean;
   encryption?: { algorithm: 'aes-256-gcm'; keyId: string; version: 1 };
 };
 
@@ -164,10 +166,13 @@ export interface ModelConfiguration extends CredentialScope {
   perRunSpendingLimitMicros: bigint;
   warningThresholdBps: number;
   pricing: ModelPricing;
+  unknownPricingAcknowledgedAt?: string;
   enabled: boolean;
   fallback: ExplicitFallbackPolicy;
   latestProbe?: CapabilityProbeResult;
   lastSuccessfulTestAt?: string;
+  lastSuccessfulLiveSmokeAt?: string;
+  liveSmokeFingerprint?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -187,6 +192,7 @@ export interface NodeModelPolicy {
   capability: AnamnesisModelCapability;
   minimumCapabilities: Array<keyof ModelCapabilities>;
   minimumReasoningLevel: ReasoningLevel;
+  maximumCallCostMicros?: bigint;
   maximumCostMicros: bigint;
   maximumOutputTokens: number;
   timeoutMs: number;
@@ -196,9 +202,17 @@ export interface NodeModelPolicy {
   fallbackAllowed: boolean;
 }
 
+export interface ModelContextSelection {
+  policyId: 'p3-ai-002-minimum-relevant-context-v1' | 'p3-ai-002-synthetic-smoke-v1' | 'p3-ai-001-capability-probe-v1';
+  includedRecordCounts: Record<string, number>;
+  excludesOtherProfiles: true;
+  excludesSecrets: true;
+}
+
 export interface ModelPrompt {
   system: string;
   untrustedData: JsonValue;
+  contextSelection?: ModelContextSelection;
 }
 
 export interface ModelInvocationRequest<T> {
@@ -222,6 +236,8 @@ export interface RawModelUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
   reportedCostMicros?: bigint;
 }
 
@@ -241,18 +257,98 @@ export interface ModelExecutionMetadata {
   graphRunId: string;
   nodeId: string;
   attempts: number;
+  repairAttempts: number;
   latencyMs: number;
+  providerLatencyMs: number;
+  validationLatencyMs: number;
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  providerInputTokens?: number;
+  providerOutputTokens?: number;
+  providerTotalTokens?: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
   estimatedCostMicros?: bigint;
   reportedCostMicros?: bigint;
   reconciledCostMicros?: bigint;
   pricingState: PricingState;
+  pricingSource?: string;
+  pricingEffectiveAt?: string;
   budgetWarning: boolean;
   outputSchemaValid: boolean;
+  schemaValidFirstResponse: boolean;
+  schemaFailures: number;
+  unsupportedAssertionRejections: number;
+  evidenceReferenceValidationFailures: number;
+  requestedReasoningLevel: ReasoningLevel;
+  effectiveReasoningLevel: ReasoningLevel;
+  reasoningPolicy: JsonObject;
+  contextSelection: ModelContextSelection;
   providerRequestId?: string;
   fallbackUsed: boolean;
+}
+
+export type ModelExecutionAuditStatus = 'succeeded' | 'failed' | 'budget_stopped';
+
+export interface ModelExecutionAuditRecord extends CredentialScope {
+  id: string;
+  runtimeInstanceId: string;
+  profileId: string;
+  graphRunId: string;
+  nodeId: string;
+  providerId: ModelProviderId;
+  modelId: string;
+  protocol: ProviderProtocol;
+  capability: AnamnesisModelCapability;
+  requestedReasoningLevel: ReasoningLevel;
+  effectiveReasoningLevel: ReasoningLevel;
+  reasoningPolicy: JsonObject;
+  contextSelection: ModelContextSelection;
+  status: ModelExecutionAuditStatus;
+  errorClass?: ModelErrorClass;
+  attempts: number;
+  repairAttempts: number;
+  schemaFailures: number;
+  unsupportedAssertionRejections: number;
+  evidenceReferenceValidationFailures: number;
+  schemaValidFirstResponse: boolean;
+  outputSchemaValid: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  providerInputTokens?: number;
+  providerOutputTokens?: number;
+  providerTotalTokens?: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
+  estimatedCostMicros?: bigint;
+  reportedCostMicros?: bigint;
+  reconciledCostMicros?: bigint;
+  pricingState: PricingState;
+  pricingSource?: string;
+  pricingEffectiveAt?: string;
+  budgetWarning: boolean;
+  requestStartedAt: string;
+  providerCompletedAt?: string;
+  validationCompletedAt?: string;
+  completedAt: string;
+  latencyMs: number;
+  providerLatencyMs: number;
+  validationLatencyMs: number;
+  providerRequestId?: string;
+  fallbackUsed: boolean;
+}
+
+export interface ModelExecutionAuditRepository {
+  recordExecution(record: ModelExecutionAuditRecord): Promise<void>;
+  listExecutions(input: {
+    scope: CredentialScope;
+    graphRunId?: string;
+    profileId?: string;
+    nodeId?: string;
+    limit?: number;
+  }): Promise<ModelExecutionAuditRecord[]>;
 }
 
 export interface ModelExecutionResult<T> {

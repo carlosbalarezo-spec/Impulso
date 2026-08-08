@@ -134,7 +134,7 @@ export class ServerSecretVault implements SecretVault {
         }),
       };
     }
-    return safeCredential(await this.repository.save(record));
+    return this.toSafeCredential(await this.repository.save(record));
   }
 
   async resolve(scope: CredentialScope, credentialId: string): Promise<string> {
@@ -161,7 +161,7 @@ export class ServerSecretVault implements SecretVault {
   }
 
   async list(scope: CredentialScope): Promise<SafeCredentialRecord[]> {
-    return (await this.repository.list(scope)).map(safeCredential);
+    return (await this.repository.list(scope)).map((record) => this.toSafeCredential(record));
   }
 
   async updateVerification(
@@ -171,6 +171,15 @@ export class ServerSecretVault implements SecretVault {
     now: string,
   ): Promise<void> {
     await this.repository.updateVerification(scope, credentialId, status, now);
+  }
+
+  private toSafeCredential(record: CredentialRecord): SafeCredentialRecord {
+    return {
+      ...safeCredential(record),
+      available: record.storageMode === 'session'
+        ? SESSION_SECRETS.has(secretKey(record, record.id))
+        : Boolean(this.cipher && record.ciphertext && record.encryption),
+    };
   }
 }
 
@@ -205,6 +214,9 @@ export function safeCredential(record: CredentialRecord): SafeCredentialRecord {
     storageMode: record.storageMode,
     maskedSuffix: record.maskedSuffix,
     verificationStatus: record.verificationStatus,
+    available: record.storageMode === 'session'
+      ? SESSION_SECRETS.has(secretKey(record, record.id))
+      : Boolean(record.ciphertext && record.encryption),
     encryption: record.encryption
       ? { algorithm: record.encryption.algorithm, keyId: record.encryption.keyId, version: record.encryption.version }
       : undefined,

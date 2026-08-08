@@ -5,6 +5,7 @@ import { readProfileAnamnesisConfiguration } from '@/lib/profile-anamnesis/confi
 import { getProfileAnamnesisServerRuntime } from '@/lib/profile-anamnesis/serverRuntime';
 import type { ProfileAnamnesisApplicationService } from '@/lib/profile-anamnesis/application';
 import type { ActorScope } from '@/lib/profile-anamnesis/types';
+import { getModelGatewayServerRuntime } from '@/lib/model-gateway/runtime';
 
 export const runtime = 'nodejs';
 
@@ -47,6 +48,18 @@ export async function POST(request: NextRequest) {
       }
       case 'start_anamnesis': {
         const profileId = stringOf(body, 'profileId');
+        if (configuration.liveProviderValidation) {
+          if (body.providerDataConsent !== true) {
+            throw new GraphKernelError('MODEL_DATA_ROUTING_CONSENT_REQUIRED', 'Explicit consent is required before a live-validation interview can start');
+          }
+          const modelRuntime = await getModelGatewayServerRuntime(actor);
+          const live = await modelRuntime.liveValidation.status(actor);
+          if (live.provenanceMode === 'real_provider') {
+            if (!live.readyForHumanAnamnesis) {
+              throw new GraphKernelError('MODEL_LIVE_SMOKE_REQUIRED', 'Complete the current synthetic Lane A before sending interview data');
+            }
+          }
+        }
         await application.startAnamnesis(actor, { commandId, profileId, locale: 'es' });
         return NextResponse.json(await responseState(application, actor, configuration, profileId));
       }
@@ -142,10 +155,11 @@ async function resolveActor(request: NextRequest, purpose: 'owner' | 'reviewer')
 
 function browserEnvironment(configuration: ReturnType<typeof readProfileAnamnesisConfiguration>) {
   return {
-    label: configuration.alphaLocalDemo ? 'Alpha 0.2 local demo' : 'Development demo',
+    label: configuration.liveProviderValidation ? 'Alpha 0.3 Live Intelligence Pilot' : configuration.alphaLocalDemo ? 'Alpha 0.2 local demo' : 'Development demo',
     persistence: configuration.persistence,
     interviewEngine: 'deterministic_demo_or_byok' as const,
     serverOwnedActor: configuration.developmentDemoActor,
+    liveProviderValidation: configuration.liveProviderValidation,
   };
 }
 

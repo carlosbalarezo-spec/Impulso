@@ -70,10 +70,10 @@ Experience plane:
 - onboarding, profile management, interviews, editorial dashboard, graph-run
   visualization, review inboxes, script workspace, production workspace,
   evidence inspection, and administration.
-- Alpha 0.2 represents the pre-editorial Identity domain as a typed radial
-  projection. Its URL navigation and SVG geometry are presentation concerns;
-  commands still cross the application boundary and the Graph Kernel remains
-  authoritative.
+- Alpha 0.3 represents the pre-editorial Identity domain as the existing typed
+  radial projection plus secondary live/deterministic provenance and diagnostics.
+  Its URL navigation and SVG geometry are presentation concerns; commands still
+  cross the application boundary and the Graph Kernel remains authoritative.
 
 ## Bounded Contexts
 

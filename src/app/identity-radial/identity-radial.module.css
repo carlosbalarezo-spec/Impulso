@@ -337,6 +337,9 @@
 .anamnesisDock h2 { margin: 0 0 0.3rem; font-size: 1.1rem; }
 .anamnesisDock p:not(.eyebrow) { margin: 0; color: var(--radial-muted); font-size: 0.76rem; }
 .anamnesisDock > button { justify-self: end; }
+.anamnesisDock > div:last-child { display: grid; justify-items: end; gap: 0.55rem; }
+.anamnesisDock .dataRoutingConsent { display: flex; align-items: flex-start; gap: 0.45rem; max-width: 34rem; line-height: 1.35; text-align: left; }
+.anamnesisDock .dataRoutingConsent input { margin-top: 0.1rem; flex: 0 0 auto; }
 .anamnesisDock form { display: grid; gap: 0.45rem; }
 .anamnesisDock label { color: var(--radial-muted); font-size: 0.68rem; font-weight: 760; }
 .anamnesisDock form > div { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -362,6 +365,7 @@
   .progressSummary { grid-template-columns: 1fr; }
   .anamnesisDock { grid-template-columns: 1fr; }
   .anamnesisDock > button { justify-self: start; }
+  .anamnesisDock > div:last-child { justify-items: start; }
 }
 
 @media (max-width: 640px) {

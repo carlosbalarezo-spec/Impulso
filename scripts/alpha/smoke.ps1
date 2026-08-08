@@ -12,7 +12,7 @@ try {
   Push-Location $settings.RepositoryRoot
   try {
     & node --import tsx src/tests/alpha_identity_smoke.ts
-    if ($LASTEXITCODE -ne 0) { throw 'Alpha 0.2 PostgreSQL smoke flow failed.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Alpha 0.3 PostgreSQL smoke flow failed.' }
   } finally {
     Pop-Location
   }

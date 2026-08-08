@@ -57,6 +57,7 @@ export class ModelConfigurationService {
     enabled?: boolean;
     fallback?: ExplicitFallbackPolicy;
     pricing?: ModelPricing;
+    unknownPricingAcknowledged?: boolean;
   }): Promise<SafeModelConfiguration> {
     const preset = this.providers.getPreset(input.providerId);
     const endpoint = resolveProviderEndpoint(preset, input.endpoint);
@@ -86,6 +87,14 @@ export class ModelConfigurationService {
       });
     }
     const now = this.now();
+    const retainsLiveSmoke = existing !== undefined &&
+      existing.providerId === input.providerId &&
+      existing.modelId === input.modelId &&
+      existing.reasoningLevel === input.reasoningLevel &&
+      existing.credentialId === input.credentialId &&
+      resolveProviderEndpoint(preset, existing.endpoint) === endpoint &&
+      existing.perRunSpendingLimitMicros === input.perRunSpendingLimitMicros &&
+      JSON.stringify(pricingForFingerprint(existing.pricing)) === JSON.stringify(pricingForFingerprint(pricing));
     const configuration: ModelConfiguration = {
       ...input.scope,
       providerId: input.providerId,
@@ -96,11 +105,16 @@ export class ModelConfigurationService {
       perRunSpendingLimitMicros: input.perRunSpendingLimitMicros,
       warningThresholdBps: input.warningThresholdBps ?? 8_000,
       pricing,
+      unknownPricingAcknowledgedAt: pricing.state === 'configured'
+        ? undefined
+        : input.unknownPricingAcknowledged ? now : retainsLiveSmoke ? existing?.unknownPricingAcknowledgedAt : undefined,
       enabled: input.enabled ?? true,
       fallback,
       latestProbe: existing?.providerId === input.providerId && existing.modelId === input.modelId &&
         resolveProviderEndpoint(preset, existing.endpoint) === endpoint ? existing.latestProbe : undefined,
       lastSuccessfulTestAt: existing?.lastSuccessfulTestAt,
+      lastSuccessfulLiveSmokeAt: retainsLiveSmoke ? existing?.lastSuccessfulLiveSmokeAt : undefined,
+      liveSmokeFingerprint: retainsLiveSmoke ? existing?.liveSmokeFingerprint : undefined,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
@@ -125,6 +139,8 @@ export class ModelConfigurationService {
       ...configuration,
       latestProbe: result,
       lastSuccessfulTestAt: result.passed ? now : configuration.lastSuccessfulTestAt,
+      lastSuccessfulLiveSmokeAt: undefined,
+      liveSmokeFingerprint: undefined,
       updatedAt: now,
     });
     return { configuration: safeConfiguration(updated), probe: result };
@@ -160,6 +176,24 @@ export class ModelConfigurationService {
     return safeConfiguration(await this.configurations.save({ ...configuration, enabled: false, updatedAt: this.now() }));
   }
 
+  async markLiveSmokePassed(scope: CredentialScope, fingerprint: string): Promise<SafeModelConfiguration> {
+    const configuration = await this.requireConfiguration(scope);
+    if (!configuration.latestProbe?.passed) {
+      throw new GraphKernelError('MODEL_CAPABILITY_PROBE_REQUIRED', 'A current capability probe is required before live smoke completion');
+    }
+    const expected = modelConfigurationFingerprint(configuration);
+    if (fingerprint !== expected) {
+      throw new GraphKernelError('MODEL_LIVE_SMOKE_CONFIGURATION_CHANGED', 'Model configuration changed during the live smoke');
+    }
+    const now = this.now();
+    return safeConfiguration(await this.configurations.save({
+      ...configuration,
+      lastSuccessfulLiveSmokeAt: now,
+      liveSmokeFingerprint: fingerprint,
+      updatedAt: now,
+    }));
+  }
+
   async deleteCredential(scope: CredentialScope, credentialId: string): Promise<void> {
     const configuration = await this.configurations.get(scope);
     await this.vault.delete(scope, credentialId, this.now());
@@ -172,6 +206,41 @@ export class ModelConfigurationService {
     return value;
   }
 
+}
+
+export function modelConfigurationFingerprint(value: ModelConfiguration): string {
+  const endpoint = (value.latestProbe?.endpoint ?? value.endpoint ?? '').replace(/\/$/, '').toLowerCase();
+  return [
+    value.providerId,
+    value.modelId,
+    endpoint,
+    value.reasoningLevel,
+    value.credentialId,
+    value.enabled ? 'enabled' : 'disabled',
+    value.perRunSpendingLimitMicros.toString(),
+    value.warningThresholdBps.toString(),
+    JSON.stringify(pricingForFingerprint(value.pricing)),
+    value.unknownPricingAcknowledgedAt ?? 'pricing-not-acknowledged',
+    JSON.stringify({
+      enabled: value.fallback.enabled,
+      routes: value.fallback.routes,
+      maximumAdditionalCostMicros: value.fallback.maximumAdditionalCostMicros.toString(),
+      dataRoutingConsent: value.fallback.dataRoutingConsent,
+      eligibleErrorClasses: value.fallback.eligibleErrorClasses,
+      crossProviderTransmissionAllowed: value.fallback.crossProviderTransmissionAllowed,
+    }),
+    value.latestProbe?.checkedAt ?? 'no-probe',
+  ].join('|');
+}
+
+function pricingForFingerprint(value: ModelPricing) {
+  return {
+    state: value.state,
+    input: value.inputMicrosPerMillionTokens?.toString(),
+    output: value.outputMicrosPerMillionTokens?.toString(),
+    effectiveAt: value.effectiveAt,
+    source: value.source,
+  };
 }
 
 export function safeConfiguration(value: ModelConfiguration): SafeModelConfiguration {

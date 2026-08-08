@@ -113,6 +113,7 @@ export async function createProfileAnamnesisServerRuntime(
         ids,
         now,
         configuration.deterministicModelDemo,
+        configuration.liveProviderValidation,
       ),
       ids,
       now,

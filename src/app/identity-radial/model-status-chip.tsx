@@ -13,6 +13,12 @@ interface SafeModelStatus {
     latestProbe?: { passed: boolean };
   };
   providers: Array<{ id: string; label: string }>;
+  liveValidation: {
+    provenanceMode: 'real_provider' | 'deterministic_demo';
+    readyForHumanAnamnesis: boolean;
+    smokeCurrent: boolean;
+    credential?: { storageMode: 'session' | 'encrypted'; available: boolean };
+  };
 }
 
 const reasoningLabels: Record<string, string> = {
@@ -42,7 +48,12 @@ export default function ModelStatusChip() {
 
   const config = status?.configuration;
   const provider = status?.providers.find((item) => item.id === config?.providerId)?.label ?? config?.providerId;
-  const ready = Boolean(config?.enabled && config.latestProbe?.passed);
+  const ready = Boolean(config?.enabled && config.latestProbe?.passed && status?.liveValidation.readyForHumanAnamnesis);
+  const connection = ready
+    ? 'Modelo real activo'
+    : status?.liveValidation.credential?.storageMode === 'session' && !status.liveValidation.credential.available
+      ? 'Reconectar credencial'
+      : status?.liveValidation.smokeCurrent ? 'Listo' : 'Lane A pendiente';
   return (
     <div className={styles.modelChip} aria-label="Estado compacto del proveedor de modelo">
       <span className={ready ? styles.modelReady : styles.modelPending} aria-hidden="true" />
@@ -53,8 +64,8 @@ export default function ModelStatusChip() {
             ? `${provider} · ${config.modelId}`
             : 'Sin proveedor real configurado'}</strong>
         <small>{config
-          ? `${reasoningLabels[config.reasoningLevel]} · ${ready ? 'Conectado' : config.enabled ? 'Prueba pendiente' : 'Desactivado'}`
-          : 'Modo Alpha determinista'}</small>
+          ? `${reasoningLabels[config.reasoningLevel]} · ${connection}`
+          : 'Modo determinista explícito'}</small>
       </div>
     </div>
   );

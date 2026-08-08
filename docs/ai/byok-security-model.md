@@ -8,7 +8,7 @@ All credential operations are scoped by both `tenantId` and `userId`. A credenti
 
 ## Session-only storage
 
-The server stores the secret in a process-local volatile map. PostgreSQL receives only provider, credential identifier, masked suffix, storage mode, verification status, and timestamps. Restarting the runtime loses the secret and subsequent resolution returns `SESSION_CREDENTIAL_EXPIRED`. Session-only mode is not durable and must be re-entered.
+The server stores the secret in a process-local volatile map. PostgreSQL receives only provider, credential identifier, masked suffix, storage mode, verification status, and timestamps. Safe status distinguishes the durable record from current availability. Restarting the runtime loses the secret, reports availability as false, and subsequent resolution returns `SESSION_CREDENTIAL_EXPIRED`. Session-only mode is not durable and must be re-entered. A persisted verified flag alone never authorizes a live call.
 
 ## Encrypted-at-rest storage
 
@@ -46,4 +46,9 @@ Gateway, vault, configuration, runtime, and API modules contain no console loggi
 - Deployment operators must protect environment secrets and database backups.
 - Provider retention and training policies remain external responsibilities; a successful technical probe is not a privacy certification.
 - Live smoke commands accept only synthetic data and must be run deliberately.
+- Lane A requires explicit cost acknowledgement and is invalidated when the
+  credential, provider/model/endpoint, reasoning, pricing, budget, fallback, or
+  probe-relevant configuration changes.
+- Live execution audits exclude prompts, outputs, credential identifiers, and
+  secrets. Context policy is recorded only as safe record counts.
 - Key rotation should be rehearsed in an isolated environment before production use.

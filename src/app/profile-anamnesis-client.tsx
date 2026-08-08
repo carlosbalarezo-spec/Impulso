@@ -19,6 +19,7 @@ interface BrowserEnvironment {
   persistence: 'memory' | 'postgres';
   interviewEngine: 'deterministic_demo_or_byok';
   serverOwnedActor: boolean;
+  liveProviderValidation: boolean;
 }
 
 interface UiError { ok: false; error: { code: string; message: string } }
@@ -118,6 +119,11 @@ export default function ProfileAnamnesisClient() {
     });
   }
 
+  async function startAnamnesis(providerDataConsent: boolean) {
+    if (!projection) return false;
+    return command('start_anamnesis', { profileId: projection.profile.id, providerDataConsent });
+  }
+
   async function cancelInterview() {
     if (!projection || !session || !pending) return false;
     return command('cancel_anamnesis', {
@@ -157,7 +163,7 @@ export default function ProfileAnamnesisClient() {
       <header className={styles.masthead}>
         <div className={styles.brandLockup}>
           <span className={styles.brandMark} aria-hidden="true"><i /><i /></span>
-          <div><p>IMPULSO · Alpha 0.2</p><h1>Identity Radial Experience</h1></div>
+          <div><p>IMPULSO · Alpha 0.3</p><h1>Live Intelligence Pilot</h1></div>
         </div>
         <div className={styles.environmentNote} aria-label="Entorno Alpha local">
           <span aria-hidden="true" />
@@ -199,7 +205,8 @@ export default function ProfileAnamnesisClient() {
             projection={projection}
             versions={state.versions}
             busy={busy}
-            onStart={() => command('start_anamnesis', { profileId: projection.profile.id })}
+            liveProviderValidation={state.environment?.liveProviderValidation === true}
+            onStart={startAnamnesis}
             onSubmitAnswer={submitAnswer}
             onCancelInterview={cancelInterview}
             onSubmitIdentityReview={submitIdentityReview}
@@ -243,7 +250,7 @@ function ProfileSelector({ profiles, profileName, busy, onNameChange, onCreate, 
 }
 
 function LoadingWorkspace() {
-  return <section className={styles.loadingWorkspace} role="status" aria-live="polite"><span aria-hidden="true" /><p>Preparando Alpha 0.2</p><h2>Restaurando identidad desde PostgreSQL…</h2><small>El anillo aparecerá únicamente después de validar el estado durable.</small></section>;
+  return <section className={styles.loadingWorkspace} role="status" aria-live="polite"><span aria-hidden="true" /><p>Preparando Alpha 0.3</p><h2>Restaurando identidad desde PostgreSQL…</h2><small>El anillo aparecerá únicamente después de validar el estado durable.</small></section>;
 }
 
 function EmptyWorkspace() {
@@ -269,7 +276,7 @@ function userErrorMessage(code: string): string {
   if (code.includes('CONCURRENCY') || code.includes('REVISION')) return 'El estado cambió en otra operación. Recarga antes de volver a decidir.';
   if (code.includes('REVIEW')) return 'La tarea de revisión ya no acepta esa acción. Recarga para consultar su estado durable.';
   if (code.includes('MODEL') || code.includes('PROVIDER')) return 'El proveedor no pudo completar la operación. La identidad no avanzó de forma automática.';
-  if (code === 'AUTHENTICATED_ACTOR_REQUIRED') return 'El actor local de Alpha 0.2 no está configurado en el servidor.';
+  if (code === 'AUTHENTICATED_ACTOR_REQUIRED') return 'El actor local de Alpha 0.3 no está configurado en el servidor.';
   return 'La solicitud fue rechazada de forma segura. Tu progreso anterior permanece guardado.';
 }
 

@@ -23,11 +23,29 @@ interface IdentityRadialExperienceProps {
   projection: CurrentInterviewProjection;
   versions: readonly IdentityVersionRecord[];
   busy: boolean;
-  onStart(): Promise<boolean>;
+  liveProviderValidation: boolean;
+  onStart(providerDataConsent: boolean): Promise<boolean>;
   onSubmitAnswer(answer: string): Promise<boolean>;
   onCancelInterview(): Promise<boolean>;
   onSubmitIdentityReview(): Promise<boolean>;
   onResolveReview(action: 'approve' | 'reject' | 'request_revision' | 'cancel', notes: string): Promise<boolean>;
+}
+
+interface LiveRunReport {
+  provider: string | string[];
+  model: string | string[];
+  normalizedReasoningLevel: string | string[];
+  providerCalls: number;
+  retries: number;
+  tokenUsage: {
+    input: { value: number; reporting: string };
+    output: { value: number; reporting: string };
+    total: { value: number; reporting: string };
+  };
+  costMicros: { estimated: { value: string; reporting: string }; providerReported: { value: string; reporting: string } };
+  latencyMs: { median: number; p95: number; maximum: number };
+  restartObserved: boolean;
+  realProviderProvenance: boolean;
 }
 
 export default function IdentityRadialExperience({
@@ -35,6 +53,7 @@ export default function IdentityRadialExperience({
   versions,
   busy,
   onStart,
+  liveProviderValidation,
   onSubmitAnswer,
   onCancelInterview,
   onSubmitIdentityReview,
@@ -43,12 +62,33 @@ export default function IdentityRadialExperience({
   const radial = useMemo(() => projectIdentityRadial({ projection, versions }), [projection, versions]);
   const [navigation, setNavigation] = useState<RadialNavigationState>(ROOT_RADIAL_NAVIGATION);
   const [answer, setAnswer] = useState('');
+  const [liveReportState, setLiveReportState] = useState<{ graphRunId: string; report: LiveRunReport }>();
   const lastTrigger = useRef<HTMLButtonElement | undefined>(undefined);
   const profileId = projection.profile.id;
   const previousProfileId = useRef(profileId);
   const currentRing = resolveCurrentRing(radial.root, navigation.ringPath);
   const inspectedNode = navigation.inspectedNodeId ? findProjectedNode(radial.root, navigation.inspectedNodeId) : undefined;
   const breadcrumbs = radialBreadcrumb(radial.root, navigation);
+  const liveReport = liveReportState && liveReportState.graphRunId === projection.graph?.graphRunId
+    ? liveReportState.report
+    : undefined;
+
+  useEffect(() => {
+    if (!projection.graph?.graphRunId) return;
+    const controller = new AbortController();
+    const activeGraphRunId = projection.graph.graphRunId;
+    const graphRunId = encodeURIComponent(activeGraphRunId);
+    const liveProfileId = encodeURIComponent(projection.profile.id);
+    void fetch(`/api/alpha-live?graphRunId=${graphRunId}&profileId=${liveProfileId}`, { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as { ok: boolean; report?: LiveRunReport };
+        if (response.ok && body.ok && body.report) {
+          setLiveReportState({ graphRunId: activeGraphRunId, report: body.report });
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [projection.graph?.graphRunId, projection.profile.id, projection.turns.length, projection.graph?.completedNodeIds.length]);
 
   const applyLocation = useCallback((next: RadialNavigationState, mode: 'push' | 'replace' = 'push') => {
     setNavigation(next);
@@ -160,6 +200,7 @@ export default function IdentityRadialExperience({
         answer={answer}
         onAnswerChange={setAnswer}
         onStart={onStart}
+        liveProviderValidation={liveProviderValidation}
         onSubmit={submitAnswer}
         onCancel={onCancelInterview}
       />
@@ -171,6 +212,14 @@ export default function IdentityRadialExperience({
           {projection.session && <div><dt>Sesión</dt><dd><code>{projection.session.id}</code></dd></div>}
           {projection.graph && <div><dt>Ejecución</dt><dd><code>{projection.graph.graphRunId}</code></dd></div>}
           <div><dt>Navegación</dt><dd>Estado local en URL; no persistido en el grafo</dd></div>
+          {liveReport?.realProviderProvenance && <>
+            <div><dt>Modelo real</dt><dd>{listValue(liveReport.provider)} · {listValue(liveReport.model)} · {listValue(liveReport.normalizedReasoningLevel)}</dd></div>
+            <div><dt>Llamadas</dt><dd>{liveReport.providerCalls} · {liveReport.retries} reintentos</dd></div>
+            <div><dt>Tokens</dt><dd>{reportedMetric(liveReport.tokenUsage.input)} entrada · {reportedMetric(liveReport.tokenUsage.output)} salida</dd></div>
+            <div><dt>Costo estimado</dt><dd>{microsMetric(liveReport.costMicros.estimated)} USD · proveedor {microsMetric(liveReport.costMicros.providerReported)} USD</dd></div>
+            <div><dt>Latencia</dt><dd>mediana {liveReport.latencyMs.median} ms · p95 {liveReport.latencyMs.p95} ms</dd></div>
+            <div><dt>Reinicio</dt><dd>{liveReport.restartObserved ? 'Observado entre llamadas' : 'Aún no observado'}</dd></div>
+          </>}
         </dl>
       </details>
     </div>
@@ -183,6 +232,7 @@ function AnamnesisAction({
   answer,
   onAnswerChange,
   onStart,
+  liveProviderValidation,
   onSubmit,
   onCancel,
 }: {
@@ -190,16 +240,21 @@ function AnamnesisAction({
   busy: boolean;
   answer: string;
   onAnswerChange(value: string): void;
-  onStart(): Promise<boolean>;
+  onStart(providerDataConsent: boolean): Promise<boolean>;
+  liveProviderValidation: boolean;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
   onCancel(): Promise<boolean>;
 }) {
   const pending = projection.pendingReview;
+  const [providerDataConsent, setProviderDataConsent] = useState(false);
   if (!projection.session && !projection.approvedIdentity) {
     return (
       <section className={styles.anamnesisDock} aria-labelledby="anamnesis-next-heading">
         <div><p className={styles.eyebrow}>Siguiente acción</p><h2 id="anamnesis-next-heading">Construir identidad con evidencia</h2><p>La Anamnesis precede cualquier espacio editorial y conserva por separado declaraciones e inferencias.</p></div>
-        <button type="button" disabled={busy} onClick={() => { void onStart(); }}>Comenzar Anamnesis</button>
+        <div>
+          {liveProviderValidation && <label className={styles.dataRoutingConsent}><input type="checkbox" checked={providerDataConsent} onChange={(event) => setProviderDataConsent(event.target.checked)} /> Entiendo que, si el estado indica «Modelo real activo», el proveedor seleccionado recibirá solo el contexto de entrevista relevante para cada llamada.</label>}
+          <button type="button" disabled={busy || (liveProviderValidation && !providerDataConsent)} onClick={() => { void onStart(providerDataConsent); }}>Comenzar Anamnesis</button>
+        </div>
       </section>
     );
   }
@@ -225,10 +280,25 @@ function AnamnesisAction({
   if (projection.approvedIdentity) {
     return (
       <section className={`${styles.anamnesisDock} ${styles.approvedDock}`}>
-        <div><p className={styles.eyebrow}>Versión humana durable</p><h2>Identidad aprobada · versión {projection.approvedIdentity.version}</h2><p>El perfil puede ser elegible para un espacio editorial futuro. Ese ciclo no forma parte de Alpha 0.2.</p></div>
+        <div><p className={styles.eyebrow}>Versión humana durable</p><h2>Identidad aprobada · versión {projection.approvedIdentity.version}</h2><p>El perfil puede ser elegible para un espacio editorial futuro. Ese ciclo no forma parte de Alpha 0.3.</p></div>
         <span>● Aprobado</span>
       </section>
     );
   }
   return null;
+}
+
+function listValue(value: string | string[]): string {
+  return Array.isArray(value) ? value.join(', ') : value;
+}
+
+function reportedMetric(value: { value: number; reporting: string }): string {
+  return value.reporting === 'not_reported' ? 'no reportado' : `${value.value}${value.reporting === 'partial' ? ' (parcial)' : ''}`;
+}
+
+function microsMetric(value: { value: string; reporting: string }): string {
+  if (value.reporting === 'not_reported') return 'no reportado';
+  const micros = value.value.padStart(7, '0');
+  const dollars = `${micros.slice(0, -6)}.${micros.slice(-6)}`.replace(/\.0+$/, '');
+  return `${dollars}${value.reporting === 'partial' ? ' (parcial)' : ''}`;
 }

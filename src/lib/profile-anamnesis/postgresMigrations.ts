@@ -83,17 +83,19 @@ export class ProfileAnamnesisPostgresMigrator {
   }
 
   private async loadMigrations(): Promise<Array<{ id: string; checksum: string; sql: string }>> {
-    const [phase2, phase3, operationalization, modelGateway] = await Promise.all([
+    const [phase2, phase3, operationalization, modelGateway, liveValidation] = await Promise.all([
       readFile(path.join(process.cwd(), 'db', 'migrations', 'graph-kernel', '0001_phase2_persistence.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0002_phase3_profile_anamnesis.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0003_phase3_operationalization.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0004_p3_ai_001_model_gateway.sql'), 'utf8'),
+      readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0005_p3_ai_002_live_validation.sql'), 'utf8'),
     ]);
     return [
       migration('0001_phase2_persistence', phase2),
       migration('0002_phase3_profile_anamnesis', phase3),
       migration('0003_phase3_operationalization', operationalization),
       migration('0004_p3_ai_001_model_gateway', modelGateway),
+      migration('0005_p3_ai_002_live_validation', liveValidation),
     ];
   }
 }

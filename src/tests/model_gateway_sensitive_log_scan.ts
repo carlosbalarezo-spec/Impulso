@@ -7,9 +7,12 @@ const serverFiles = [
   'src/lib/model-gateway/anamnesis.ts',
   'src/lib/model-gateway/configurationService.ts',
   'src/lib/model-gateway/gateway.ts',
+  'src/lib/model-gateway/liveValidation.ts',
+  'src/lib/model-gateway/contextSelection.ts',
   'src/lib/model-gateway/runtime.ts',
   'src/lib/model-gateway/secrets.ts',
   'src/app/api/model-settings/route.ts',
+  'src/app/api/alpha-live/route.ts',
 ];
 
 async function main(): Promise<void> {
@@ -36,7 +39,10 @@ async function main(): Promise<void> {
   assert.doesNotMatch(api, /return NextResponse\.json\([^\n]*apiKey/);
   assert.doesNotMatch(api, /`[^`]*\$\{body\./, 'request-body values must not be reflected into model-settings errors');
 
-  console.log('[PASS] model gateway sensitive scan: browser storage, server logs, graph events, and API responses exclude raw credentials');
+  const migration = await readFile(path.join(process.cwd(), 'db/migrations/profile-anamnesis/0005_p3_ai_002_live_validation.sql'), 'utf8');
+  assert.doesNotMatch(migration, /prompt_json|output_json|credential_id|api_key|ciphertext/);
+
+  console.log('[PASS] model gateway sensitive scan: browser storage, server logs, live audits, graph events, and API responses exclude raw credentials');
 }
 
 void main();

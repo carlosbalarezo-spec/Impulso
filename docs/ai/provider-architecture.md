@@ -44,3 +44,24 @@ Presets are configuration hints, not proof of compatibility. Every exact provide
 - A failed real provider is not caught and replaced with deterministic output.
 
 Deterministic capabilities remain available only for unit tests, offline development, regression fixtures, and explicit demo mode.
+
+## P3-AI-002 live eligibility and audit boundary
+
+P3-AI-002 retains this architecture and adds two gates after connection probe:
+a no-private-data synthetic live smoke tied to the current configuration
+fingerprint, then explicit user consent for the minimum relevant Lane B
+context. Required live capabilities include structured JSON, schema compliance,
+reasoning controls, context compatibility, and token-usage reporting. Missing or
+stale evidence fails closed.
+
+Every real invocation records a safe PostgreSQL execution audit: provider/model/
+protocol, run/node provenance, requested and effective reasoning policy,
+context-record counts, attempts and validation failures, token categories,
+integer-micros costs, timing stages, runtime instance, status, and safe request
+identifier. The audit deliberately has no prompt, output, credential identifier,
+secret, or header column. Accepted output still enters the domain only through
+the node validator and graph handler.
+
+Cross-provider fallback is disabled for live validation. Optional comparison is
+not automatically executed and may not replay a human interview without new,
+explicit routing consent.

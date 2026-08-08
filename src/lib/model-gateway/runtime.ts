@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { PostgresTransactionProvider } from '../profile-anamnesis/postgresDocumentStore';
 import { createPostgresProvider, type NodePostgresProvider } from '../profile-anamnesis/postgres';
 import { ProfileAnamnesisPostgresMigrator } from '../profile-anamnesis/postgresMigrations';
@@ -10,9 +11,13 @@ import { createDefaultModelAdapters, type ModelHttpClient } from './adapters';
 import { ModelConfigurationService } from './configurationService';
 import { DefaultModelCapabilityProbe, DefaultModelGateway } from './gateway';
 import { PostgresModelGatewayRepository } from './persistence';
+import { ReasoningPolicy } from './policies';
+import { LiveProviderValidationService } from './liveValidation';
 import { DefaultModelCapabilityRegistry, DefaultModelProviderRegistry } from './registry';
 import { Aes256GcmCipher, readSecretKeyring, ServerSecretVault } from './secrets';
-import type { ModelCapabilityRegistry, ModelGateway, ModelProviderRegistry, SecretVault } from './types';
+import type { ModelCapabilityRegistry, ModelExecutionAuditRepository, ModelGateway, ModelProviderRegistry, SecretVault } from './types';
+
+const MODEL_GATEWAY_PROCESS_INSTANCE_ID = randomUUID();
 
 export interface ModelGatewayRuntime {
   configurations: ModelConfigurationService;
@@ -20,6 +25,8 @@ export interface ModelGatewayRuntime {
   providers: ModelProviderRegistry;
   capabilities: ModelCapabilityRegistry;
   vault: SecretVault;
+  audits: ModelExecutionAuditRepository;
+  liveValidation: LiveProviderValidationService;
   close(): Promise<void>;
 }
 
@@ -36,13 +43,31 @@ export async function createModelGatewayRuntime(input: {
   const vault = new ServerSecretVault(repository, keyring ? new Aes256GcmCipher(keyring) : undefined);
   const probe = new DefaultModelCapabilityProbe(providers);
   const configurations = new ModelConfigurationService(repository, vault, providers, capabilities, probe);
-  const gateway = new DefaultModelGateway(providers, capabilities, vault, repository);
+  const gateway = new DefaultModelGateway(
+    providers,
+    capabilities,
+    vault,
+    repository,
+    new ReasoningPolicy(),
+    () => new Date().toISOString(),
+    repository,
+    MODEL_GATEWAY_PROCESS_INSTANCE_ID,
+  );
+  const liveValidation = new LiveProviderValidationService(
+    configurations,
+    gateway,
+    providers,
+    capabilities,
+    repository,
+  );
   return {
     configurations,
     gateway,
     providers,
     capabilities,
     vault,
+    audits: repository,
+    liveValidation,
     close: async () => {
       if (input.ownsDatabase && isNodeProvider(input.database)) await input.database.close();
     },
