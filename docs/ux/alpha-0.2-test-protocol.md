@@ -17,11 +17,13 @@ It does not test Phase 4 or a future editorial ring.
 ## Desktop path
 
 1. Open Alpha and identify the active Profile without scrolling.
-2. State the global Identity coverage and explain why it is not a quality score.
+2. State the developed Identity count and explain why it is neither an evidence
+   count nor a quality score. Treat the percentage as secondary information.
 3. Confirm provider/model status is compact and settings remain outside the
    Identity ring.
 4. Enter **Propósito** and inspect **Propósito**.
-5. Identify whether the conclusion is evidence-backed or inferred.
+5. Identify the conclusion's epistemic nature and confidence separately from
+   its governance state. An inference may also be approved by human review.
 6. Expand one evidence item and its original interview turn when available.
 7. Return with breadcrumb, then browser Back, and confirm both are predictable.
 8. Enter **Audiencia** and inspect a terminal dimension.
@@ -63,3 +65,19 @@ It does not test Phase 4 or a future editorial ring.
 The pilot passes when the user can explain where they are, distinguish evidence
 from inference, find unresolved work and review history, and predict the next
 navigation action without learning the underlying database model.
+
+## Closure visual evidence · 2026-08-08
+
+The user completed the protocol manually in a real browser against the
+preserved Alpha PostgreSQL Profile.
+
+- Desktop: root ring, `Identidad → Propósito → Misión` drill-down, terminal
+  contextual side panel, inference provenance, traceable evidence, durable
+  approved IdentityVersion, and Review radial area verified.
+- Mobile: root ring, readable seven-sector navigation, status legend, durable
+  approved state, terminal bottom sheet, and background de-emphasis verified.
+
+Two scenarios were not observed against persisted user data: Profile switching,
+because only one Profile exists, and active contradiction visualization, because
+the preserved Profile has zero active contradictions. No data was manufactured
+or mutated; automated projection, behavior, and isolation tests cover both.

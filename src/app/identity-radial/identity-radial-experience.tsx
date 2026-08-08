@@ -120,7 +120,8 @@ export default function IdentityRadialExperience({
       <section className={styles.progressSummary} aria-labelledby="identity-progress-heading">
         <div>
           <p className={styles.eyebrow}>Estado global · no equivale a calidad</p>
-          <h2 id="identity-progress-heading">{radial.progress.percentageWithBasis}% de dimensiones con base</h2>
+          <h2 id="identity-progress-heading">{radial.progress.covered} de {radial.progress.total} dimensiones desarrolladas</h2>
+          <p className={styles.progressPercentage}>{radial.progress.percentageWithBasis}% de identidad desarrollada</p>
         </div>
         <dl>
           <div><dt>Evidencia</dt><dd>{radial.progress.supported}</dd></div>

@@ -87,12 +87,12 @@ export default function RadialRingNavigator({ ring, profileName, progress, depth
           );
         })}
 
-        <div className={styles.centerNode} aria-label={`Perfil ${profileName}. ${progress.covered} de ${progress.total} dimensiones con base.`}>
+        <div className={styles.centerNode} aria-label={`Perfil ${profileName}. ${progress.covered} de ${progress.total} dimensiones desarrolladas.`}>
           <span>Perfil activo</span>
           <strong>{profileName}</strong>
           <small>Identidad</small>
           <b>{progress.covered} / {progress.total}</b>
-          <em>dimensiones con base</em>
+          <em>dimensiones desarrolladas</em>
           {progress.approvedVersion && <RadialStatusBadge status="approved" compact />}
         </div>
       </div>

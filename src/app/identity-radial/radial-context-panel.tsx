@@ -66,10 +66,11 @@ export default function RadialContextPanel({
         </div>
         <button type="button" className={styles.closeButton} onClick={onClose} aria-label="Cerrar detalle contextual">×</button>
       </header>
-      <div className={styles.contextStatusLine}>
-        <RadialStatusBadge status={node.status} />
-        {node.basisStatus && node.status === 'approved' && <span>Base original: {basisLabel(node.basisStatus)}</span>}
-      </div>
+      {!node.dimension && (
+        <div className={styles.contextStatusLine}>
+          <RadialStatusBadge status={node.status} />
+        </div>
+      )}
 
       {node.dimension && <DimensionDetail node={node} projection={projection} />}
       {node.reviewDetail === 'review-draft' && (
@@ -99,9 +100,23 @@ function DimensionDetail({ node, projection }: { node: ProjectedRadialNode; proj
   const hypotheses = projection.hypotheses.filter((item) => item.dimension === dimension && item.status !== 'rejected');
   const gaps = projection.gaps.filter((item) => item.dimension === dimension && item.clarificationStatus !== 'resolved');
   const contradictions = projection.contradictions.filter((item) => item.dimension === dimension && item.clarificationStatus !== 'resolved');
+  const epistemicNature = field
+    ? `${basisLabel(field.status)} · ${Math.round(field.confidence * 100)}% confianza`
+    : 'Pendiente de evidencia';
 
   return (
     <div className={styles.contextBody}>
+      <section className={styles.identityStateSummary} aria-label="Naturaleza epistémica y estado de gobernanza">
+        <div>
+          <span>Naturaleza epistémica</span>
+          <strong>{epistemicNature}</strong>
+        </div>
+        <div>
+          <span>Estado de gobernanza</span>
+          <strong>{governanceLabel(projection)}</strong>
+        </div>
+      </section>
+
       <section className={styles.detailLead}>
         <p className={styles.detailLabel}>Conclusión de identidad</p>
         <p className={styles.fieldValue}>{field ? fieldValue(field) : 'Todavía no existe una conclusión estructurada para esta dimensión.'}</p>
@@ -325,6 +340,11 @@ function fieldValue(field: IdentityField<string | string[]>): string {
 
 function allows(actions: ReviewAction[], action: ReviewAction): boolean { return actions.includes(action); }
 function basisLabel(status: string): string { return status === 'supported' ? 'Evidencia suficiente' : status === 'inference' ? 'Inferencia del sistema' : 'Pendiente'; }
+function governanceLabel(projection: CurrentInterviewProjection): string {
+  if (projection.approvedIdentity) return 'Aprobado por revisión humana';
+  if (projection.pendingReview?.gateId === 'identity_approval_gate') return 'Revisión humana requerida';
+  return 'Sin aprobación humana';
+}
 function severityLabel(value: string): string { return value === 'blocking' ? 'Bloqueante' : 'No bloqueante'; }
 function clarificationLabel(value: string): string { return ({ unrequested: 'sin solicitar', requested: 'aclaración solicitada', resolved: 'resuelta', deferred: 'diferida' } as Record<string, string>)[value] ?? value; }
 function relationshipLabel(value: string): string { return ({ supports: 'Apoya la conclusión', contradicts: 'Contradice la conclusión', context: 'Aporta contexto' } as Record<string, string>)[value] ?? value; }

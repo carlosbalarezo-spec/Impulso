@@ -129,7 +129,7 @@ async function main() {
   const cssSource = `${fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8')}\n${fs.readFileSync(path.join(radialDirectory, 'identity-radial.module.css'), 'utf8')}`;
   assert.match(experienceSource, /<label htmlFor="radial-interview-answer">/);
   assert.match(clientSource, /aria-live="polite"/);
-  assert.match(navigatorSource, /dimensiones con base/);
+  assert.match(navigatorSource, /dimensiones desarrolladas/);
   assert.match(clientSource, /className="skip-link"/);
   assert.doesNotMatch(radialSource, /dangerouslySetInnerHTML/);
   assert.match(cssSource, /@media \(max-width: 640px\)/);

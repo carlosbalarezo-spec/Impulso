@@ -230,6 +230,22 @@ test('state projection: progress is calculated from all nineteen domain dimensio
   assert.deepEqual({ total: radial.progress.total, covered: radial.progress.covered, inferred: radial.progress.inferred, unresolved: radial.progress.unresolved }, { total: 19, covered: 8, inferred: 8, unresolved: 11 });
 });
 
+test('semantic UX: developed dimensions never use evidence-implying global wording', () => {
+  assert.match(experienceSource, /dimensiones desarrolladas/);
+  assert.match(experienceSource, /% de identidad desarrollada/);
+  assert.match(componentSource, /dimensiones desarrolladas/);
+  assert.doesNotMatch(`${experienceSource}\n${componentSource}`, /dimensiones con base/);
+});
+
+test('semantic UX: epistemic nature and governance state are rendered independently', () => {
+  assert.match(panelSource, /Naturaleza epistémica/);
+  assert.match(panelSource, /Inferencia del sistema/);
+  assert.match(panelSource, /% confianza/);
+  assert.match(panelSource, /Estado de gobernanza/);
+  assert.match(panelSource, /Aprobado por revisión humana/);
+  assert.match(panelSource, /mediante ReviewTask/);
+});
+
 test('state projection: provisional hypotheses become inference, not evidence', () => {
   const projection = projectionFixture({ hypotheses: [hypothesis('voice')] });
   const radial = projectIdentityRadial({ projection, versions: [] });
