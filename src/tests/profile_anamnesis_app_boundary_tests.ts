@@ -121,16 +121,23 @@ async function main() {
   assert(!arbitraryStatus.body.ok && arbitraryStatus.body.error.code === 'UI_COMMAND_NOT_ALLOWED');
 
   const clientSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'profile-anamnesis-client.tsx'), 'utf8');
-  const cssSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8');
-  assert.match(clientSource, /<label htmlFor="interview-answer">/);
+  const radialDirectory = path.join(process.cwd(), 'src', 'app', 'identity-radial');
+  const experienceSource = fs.readFileSync(path.join(radialDirectory, 'identity-radial-experience.tsx'), 'utf8');
+  const navigatorSource = fs.readFileSync(path.join(radialDirectory, 'radial-ring-navigator.tsx'), 'utf8');
+  const panelSource = fs.readFileSync(path.join(radialDirectory, 'radial-context-panel.tsx'), 'utf8');
+  const radialSource = `${clientSource}\n${experienceSource}\n${navigatorSource}\n${panelSource}`;
+  const cssSource = `${fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8')}\n${fs.readFileSync(path.join(radialDirectory, 'identity-radial.module.css'), 'utf8')}`;
+  assert.match(experienceSource, /<label htmlFor="radial-interview-answer">/);
   assert.match(clientSource, /aria-live="polite"/);
-  assert.match(clientSource, /aria-label="Dimensiones de identidad con evidencia"/);
+  assert.match(navigatorSource, /dimensiones con base/);
   assert.match(clientSource, /className="skip-link"/);
-  assert.doesNotMatch(clientSource, /dangerouslySetInnerHTML/);
-  assert.match(cssSource, /@media \(max-width: 620px\)/);
+  assert.doesNotMatch(radialSource, /dangerouslySetInnerHTML/);
+  assert.match(cssSource, /@media \(max-width: 640px\)/);
   assert.match(cssSource, /:focus-visible/);
-  assert.match(cssSource, /min-height: 44px/);
-  assert.doesNotMatch(clientSource, /onKeyDown|role="button"/);
+  assert.match(cssSource, /min-height: 50px/);
+  assert.match(navigatorSource, /<button/);
+  assert.match(navigatorSource, /onKeyDown=/);
+  assert.doesNotMatch(navigatorSource, /role="button"/);
 
   console.log('[PASS] app boundary: profile creation and selection use typed services');
   console.log('[PASS] app boundary: adaptive interview reaches a reviewable structured draft');

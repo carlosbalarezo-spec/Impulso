@@ -26,7 +26,7 @@ export async function GET() {
     return NextResponse.json({
       ...health,
       environment: {
-        label: configuration.alphaLocalDemo ? 'Alpha 0.1 local demo' : 'Development demo',
+        label: configuration.alphaLocalDemo ? 'Alpha 0.2 local demo' : 'Development demo',
         persistence: configuration.persistence,
         interviewEngine: 'deterministic_demo_or_byok',
         serverOwnedActor: configuration.developmentDemoActor,

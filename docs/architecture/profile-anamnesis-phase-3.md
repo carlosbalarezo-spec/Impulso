@@ -12,10 +12,11 @@
 
 ## Authorized Product Boundary
 
-Profile Anamnesis is a profile lifecycle before the editorial workspace. It is
-not a radial-navigation ray and does not implement source ingestion, editorial
-selection, scripting, production, publication, metrics, learning, real model
-providers, voice, or Phase 4 behavior.
+Profile Anamnesis is a profile lifecycle before the editorial workspace. Alpha
+0.2 may present that Identity lifecycle through its own radial navigation, but
+Anamnesis is not a ray inside the future editorial ring. It does not implement
+source ingestion, editorial selection, scripting, production, publication,
+metrics, learning, voice, or Phase 4 behavior.
 
 ## Measurable Acceptance Criteria
 
@@ -73,7 +74,7 @@ providers, voice, or Phase 4 behavior.
 
 ```mermaid
 flowchart TD
-  UI["Minimal Profile Anamnesis UI"] --> API["Scoped command/query route"]
+  UI["Alpha 0.2 Identity radial projection"] --> API["Scoped command/query route"]
   API --> APP["Typed ProfileAnamnesisApplicationService"]
   APP --> POLICY["Tenant/user/profile authorization and validation"]
   APP --> WORKFLOW["ProfileAnamnesisWorkflow"]
@@ -94,6 +95,9 @@ Dependency rules:
 
 - React and Route Handlers depend on application contracts, never repositories
   or graph internals.
+- The radial configuration, projection, geometry, and URL navigation are
+  client-safe modules. Geometry receives no graph state and radial navigation
+  emits no domain command.
 - Application commands always carry an actor scope (`tenantId`, `userId`,
   roles) and stable command/idempotency identifiers.
 - The graph owns phase/status progression. Domain handlers persist explicit

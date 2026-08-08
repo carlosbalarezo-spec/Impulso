@@ -2,8 +2,8 @@
 
 ## Active Authorization
 
-Current authorized activity: P3-AI-001 BYOK Multi-Provider Model Gateway, an
-additional Phase 3 gate for Profile Anamnesis. It is not Phase 4.
+Current authorized activity: P3-UX-001 Identity Radial Ring, an additional
+Phase 3 experience gate for Profile Anamnesis. It is not Phase 4.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
@@ -19,6 +19,13 @@ Alpha 0.1 Identity readiness is committed at
 provider-neutral, user/tenant-scoped model gateway, probe-gated provider/model
 configuration, BYOK security, normalized reasoning, structured evidence
 controls, budgets, and private synthetic evaluation on top of that baseline.
+
+P3-UX-001 builds Alpha 0.2 on the exact P3-AI-001 commit
+`54ae9160d22aa54337e627a460685faf43d8bdad`. It adds a typed read-only Identity
+radial projection, deterministic geometry, child-ring navigation, contextual
+desktop/mobile detail, accessible controls, ReviewTask presentation, and
+progress derived from the 19 existing Phase 3 dimensions. It does not add a
+domain migration or editorial cycle.
 
 RCG-001 established `D:\Impulso` as canonical, preserved `D:\Impulso II` as a
 read-only donor snapshot, and separated Profile Anamnesis from the editorial
@@ -133,7 +140,8 @@ Additional completed boundaries:
   capabilities behind provider/model/endpoint probes;
 - durable review suspension, revision, rejection, cancellation, and approval;
 - immutable identity versioning and supersession;
-- typed application services and a minimal accessible text-first UI;
+- typed application services and an accessible Identity radial experience with
+  progressive disclosure;
 - focused domain/workflow, restoration, security, migration, and UI-boundary
   validation.
 - environment-validated production PostgreSQL composition with the real `pg`
@@ -150,9 +158,9 @@ Additional completed boundaries:
 - normalized reasoning, node/run cost limits, structured-output/evidence
   validation, settings UI, and private synthetic evaluation.
 
-Explicitly excluded from Phase 3:
+Explicitly excluded from Phase 3 and P3-UX-001:
 
-- radial/editorial navigation and every Phase 4 workflow;
+- the future editorial radial navigation and every Phase 4 workflow;
 - production authentication provider, voice, provider-funded billing, or other
   external integration beyond the explicitly configured BYOK model boundary.
 

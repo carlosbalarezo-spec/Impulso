@@ -142,7 +142,7 @@ async function resolveActor(request: NextRequest, purpose: 'owner' | 'reviewer')
 
 function browserEnvironment(configuration: ReturnType<typeof readProfileAnamnesisConfiguration>) {
   return {
-    label: configuration.alphaLocalDemo ? 'Alpha 0.1 local demo' : 'Development demo',
+    label: configuration.alphaLocalDemo ? 'Alpha 0.2 local demo' : 'Development demo',
     persistence: configuration.persistence,
     interviewEngine: 'deterministic_demo_or_byok' as const,
     serverOwnedActor: configuration.developmentDemoActor,

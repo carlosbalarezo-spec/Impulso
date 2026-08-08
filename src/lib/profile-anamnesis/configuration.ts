@@ -59,13 +59,13 @@ export function readProfileAnamnesisConfiguration(
     throw configurationError('The demo actor adapter is available only in development mode');
   }
   if (alphaLocalDemo && mode !== 'development') {
-    throw configurationError('Alpha 0.1 local demo is available only in development mode');
+    throw configurationError('Alpha 0.2 local demo is available only in development mode');
   }
   if (alphaLocalDemo && !developmentDemoActor) {
-    throw configurationError('Alpha 0.1 local demo requires the server-owned development demo actor');
+    throw configurationError('Alpha 0.2 local demo requires the server-owned development demo actor');
   }
   if (alphaLocalDemo && persistence !== 'postgres') {
-    throw configurationError('Alpha 0.1 local demo requires PostgreSQL persistence and never falls back to memory');
+    throw configurationError('Alpha 0.2 local demo requires PostgreSQL persistence and never falls back to memory');
   }
   if (mode === 'production' && deterministicModelDemo) {
     throw configurationError('Production cannot enable the deterministic model demo');

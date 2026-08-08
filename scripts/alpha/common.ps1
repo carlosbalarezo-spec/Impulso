@@ -115,7 +115,7 @@ function Assert-AlphaContainerOwnership([pscustomobject]$Settings) {
   $environmentLabel = [string]$labels.PSObject.Properties[$script:AlphaLabelName].Value
   $projectLabel = [string]$labels.PSObject.Properties[$script:AlphaProjectLabelName].Value
   if ($LASTEXITCODE -ne 0 -or $environmentLabel -ne $script:AlphaLabelValue -or $projectLabel -ne $script:AlphaProjectLabelValue) {
-    throw "Container name $($Settings.ContainerName) is not owned by IMPULSO Alpha 0.1; refusing to touch it."
+    throw "Container name $($Settings.ContainerName) is not owned by IMPULSO Alpha 0.2; refusing to touch it."
   }
 }
 
@@ -125,7 +125,7 @@ function Assert-AlphaVolumeOwnership([pscustomobject]$Settings) {
   $environmentLabel = [string]$labels.PSObject.Properties[$script:AlphaLabelName].Value
   $projectLabel = [string]$labels.PSObject.Properties[$script:AlphaProjectLabelName].Value
   if ($LASTEXITCODE -ne 0 -or $environmentLabel -ne $script:AlphaLabelValue -or $projectLabel -ne $script:AlphaProjectLabelValue) {
-    throw "Volume name $($Settings.VolumeName) is not owned by IMPULSO Alpha 0.1; refusing to touch it."
+    throw "Volume name $($Settings.VolumeName) is not owned by IMPULSO Alpha 0.2; refusing to touch it."
   }
 }
 
@@ -135,7 +135,7 @@ function Assert-AlphaNetworkOwnership([pscustomobject]$Settings) {
   $environmentLabel = [string]$labels.PSObject.Properties[$script:AlphaLabelName].Value
   $projectLabel = [string]$labels.PSObject.Properties[$script:AlphaProjectLabelName].Value
   if ($LASTEXITCODE -ne 0 -or $environmentLabel -ne $script:AlphaLabelValue -or $projectLabel -ne $script:AlphaProjectLabelValue) {
-    throw "Network name $($Settings.NetworkName) is not owned by IMPULSO Alpha 0.1; refusing to touch it."
+    throw "Network name $($Settings.NetworkName) is not owned by IMPULSO Alpha 0.2; refusing to touch it."
   }
 }
 
@@ -259,7 +259,7 @@ function Stop-AlphaWebProcess([pscustomobject]$Settings) {
 function Test-AlphaWebHealth([pscustomobject]$Settings) {
   try {
     $health = Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:$($Settings.WebPort)/api/profile-anamnesis/health" -TimeoutSec 4
-    return $health.ok -eq $true -and $health.environment.label -eq 'Alpha 0.1 local demo' -and $health.environment.persistence -eq 'postgres'
+    return $health.ok -eq $true -and $health.environment.label -eq 'Alpha 0.2 local demo' -and $health.environment.persistence -eq 'postgres'
   } catch {
     return $false
   }

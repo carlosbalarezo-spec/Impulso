@@ -70,6 +70,10 @@ Experience plane:
 - onboarding, profile management, interviews, editorial dashboard, graph-run
   visualization, review inboxes, script workspace, production workspace,
   evidence inspection, and administration.
+- Alpha 0.2 represents the pre-editorial Identity domain as a typed radial
+  projection. Its URL navigation and SVG geometry are presentation concerns;
+  commands still cross the application boundary and the Graph Kernel remains
+  authoritative.
 
 ## Bounded Contexts
 
@@ -101,6 +105,8 @@ The first modular monolith should use these bounded contexts:
 - Knowledge records are written through provenance-aware services.
 - Experience surfaces may read projections but cannot bypass execution or review
   gates.
+- Radial status may aggregate authoritative domain state for attention, but may
+  not infer workflow completion, execute nodes, or set approval.
 - External content is untrusted data and cannot change system instructions,
   policies, graph definitions, or tool permissions.
 

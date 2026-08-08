@@ -9,7 +9,7 @@ try {
 
   if ($null -ne (Get-AlphaWebProcess $settings)) {
     if (Test-AlphaWebHealth $settings) {
-      Write-Host "Alpha 0.1 is already ready at http://127.0.0.1:$($settings.WebPort)"
+      Write-Host "Alpha 0.2 is already ready at http://127.0.0.1:$($settings.WebPort)"
       exit 0
     }
     throw 'A recorded Alpha web process exists but is not healthy. Run npm.cmd run alpha:stop, then retry.'
@@ -35,7 +35,7 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(120)
   do {
     if (Test-AlphaWebHealth $settings) {
-      Write-Host "Alpha 0.1 local demo is ready: http://127.0.0.1:$($settings.WebPort)"
+      Write-Host "Alpha 0.2 local demo is ready: http://127.0.0.1:$($settings.WebPort)"
       Write-Host 'Persistence: PostgreSQL. Interview engine: explicit deterministic demo or probe-validated BYOK. Actor: server-owned local Alpha actor.'
       exit 0
     }

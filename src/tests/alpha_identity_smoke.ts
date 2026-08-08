@@ -161,7 +161,7 @@ async function main(): Promise<void> {
 
     assert.deepEqual(unrelatedContainerState(), unrelatedBefore);
     pass('n8n and every unrelated container retained its start and restart state');
-    console.log('Alpha 0.1 real PostgreSQL smoke: 6 passed, 0 failed.');
+    console.log('Alpha 0.2 real PostgreSQL smoke: 6 passed, 0 failed.');
   } finally {
     ensureAlphaContainerRunning();
     if (schemaCreated) await dropSchema();

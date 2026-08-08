@@ -140,14 +140,15 @@ async function main(): Promise<void> {
   assert.match(healthRoute, /persistence: configuration\.persistence/);
   assert.match(healthRoute, /interviewEngine: 'deterministic_demo_or_byok'/);
   const client = read(path.join('src', 'app', 'profile-anamnesis-client.tsx'));
-  assert.match(route, /Alpha 0\.1 local demo/);
+  const experience = read(path.join('src', 'app', 'identity-radial', 'identity-radial-experience.tsx'));
+  assert.match(route, /Alpha 0\.2 local demo/);
   assert.match(client, /persistenceLabel\(state\.environment\.persistence\)/);
   assert.match(client, /gateway BYOK configurable/);
-  assert.match(client, /Continuar entrevista/);
+  assert.match(experience, /Guardar y continuar/);
   assert.match(client, /Detalle diagnóstico/);
   pass('browser readiness reports Alpha mode, persistence, interview status, resume, and diagnostics');
 
-  console.log('Alpha 0.1 readiness tests: 12 passed, 0 failed.');
+  console.log('Alpha 0.2 readiness tests: 12 passed, 0 failed.');
 }
 
 function confirmedResetSimulation(): void {

@@ -22,6 +22,8 @@
     "validate:profile-anamnesis-migrations": "node --import tsx src/tests/profile_anamnesis_migration_validation.ts",
     "scan:profile-anamnesis-sensitive-logs": "node --import tsx src/tests/profile_anamnesis_sensitive_log_scan.ts",
     "test:model-gateway": "node --import tsx src/tests/model_gateway_tests.ts",
+    "test:identity-radial": "node --import tsx src/tests/identity_radial_tests.ts",
+    "lint:identity-radial": "eslint src/lib/identity-radial src/app/identity-radial src/app/profile-anamnesis-client.tsx src/tests/identity_radial_tests.ts",
     "lint:model-gateway": "eslint src/lib/model-gateway src/app/model-settings-panel.tsx src/app/api/model-settings/route.ts src/tests/model_gateway_tests.ts src/tests/model_gateway_live_smoke.ts src/tests/model_gateway_sensitive_log_scan.ts",
     "scan:model-gateway-sensitive-logs": "node --import tsx src/tests/model_gateway_sensitive_log_scan.ts",
     "smoke:model-gateway:provider": "node --import tsx src/tests/model_gateway_live_smoke.ts provider",

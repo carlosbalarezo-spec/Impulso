@@ -5,10 +5,15 @@ import {
   PROFILE_ANAMNESIS_MAX_TURNS,
   type ActorScope,
   type CurrentInterviewProjection,
+  type ContradictionRecord,
+  type EvidenceRecord,
+  type GapRecord,
+  type HypothesisRecord,
   type IdentityDraftRecord,
   type IdentityVersionRecord,
   type InterviewInputEnvelope,
   type InterviewSessionRecord,
+  type InterviewTurnRecord,
   type ProfileRecord,
   type ProfileScope,
   type ProfileSummaryProjection,
@@ -175,12 +180,32 @@ export class ProfileAnamnesisApplicationService {
   ): Promise<CurrentInterviewProjection> {
     const scope = profileScope(actor, profile.id);
     if (!session) {
+      const historicalSessionId = approvedIdentity?.sourceSessionId;
+      const [turns, evidence, hypotheses, gaps, contradictions, draft]: [
+        InterviewTurnRecord[],
+        EvidenceRecord[],
+        HypothesisRecord[],
+        GapRecord[],
+        ContradictionRecord[],
+        IdentityDraftRecord | undefined,
+      ] = historicalSessionId
+        ? await Promise.all([
+          this.repository.listTurns(scope, historicalSessionId),
+          this.repository.listEvidence(scope, historicalSessionId),
+          this.repository.listHypotheses(scope, historicalSessionId),
+          this.repository.listGaps(scope, historicalSessionId),
+          this.repository.listContradictions(scope, historicalSessionId),
+          this.repository.getLatestDraft(scope, historicalSessionId),
+        ])
+        : [[], [], [], [], [], undefined];
       return {
         profile,
-        turns: [],
-        hypotheses: [],
-        gaps: [],
-        contradictions: [],
+        turns,
+        evidence,
+        hypotheses,
+        gaps,
+        contradictions,
+        draft,
         approvedIdentity,
         progress: {
           answeredTurns: 0,
@@ -193,9 +218,10 @@ export class ProfileAnamnesisApplicationService {
         },
       };
     }
-    const [pendingQuestion, turns, hypotheses, gaps, contradictions, draft] = await Promise.all([
+    const [pendingQuestion, turns, evidence, hypotheses, gaps, contradictions, draft] = await Promise.all([
       this.repository.getPendingQuestion(scope, session.id),
       this.repository.listTurns(scope, session.id),
+      this.repository.listEvidence(scope, session.id),
       this.repository.listHypotheses(scope, session.id),
       this.repository.listGaps(scope, session.id),
       this.repository.listContradictions(scope, session.id),
@@ -212,6 +238,7 @@ export class ProfileAnamnesisApplicationService {
       session,
       pendingQuestion,
       turns,
+      evidence,
       hypotheses,
       gaps,
       contradictions,

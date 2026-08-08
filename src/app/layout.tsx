@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "IMPULSO — Profile Anamnesis",
-  description: "Entrevista adaptativa y revisión humana para construir una identidad de perfil con evidencia.",
+  title: "IMPULSO — Identity Radial Experience",
+  description: "Navegación radial accesible para construir y revisar identidad con evidencia, inferencias y aprobación humana.",
 };
 
 export default function RootLayout({

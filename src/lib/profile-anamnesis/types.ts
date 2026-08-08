@@ -420,6 +420,7 @@ export interface CurrentInterviewProjection {
   session?: InterviewSessionRecord;
   pendingQuestion?: AdaptiveQuestionRecord;
   turns: InterviewTurnRecord[];
+  evidence: EvidenceRecord[];
   hypotheses: HypothesisRecord[];
   gaps: GapRecord[];
   contradictions: ContradictionRecord[];
