@@ -44,12 +44,20 @@ const runtimePath = path.join(
   'profile-anamnesis',
   'serverRuntime.ts',
 );
+const modelGatewayMigrationPath = path.join(
+  process.cwd(),
+  'db',
+  'migrations',
+  'profile-anamnesis',
+  '0004_p3_ai_001_model_gateway.sql',
+);
 const sql = fs.readFileSync(migrationPath, 'utf8');
 const adapter = fs.readFileSync(adapterPath, 'utf8');
 const operationalSql = fs.readFileSync(operationalMigrationPath, 'utf8');
 const migrationRunner = fs.readFileSync(migrationRunnerPath, 'utf8');
 const operationalStore = fs.readFileSync(operationalStorePath, 'utf8');
 const runtime = fs.readFileSync(runtimePath, 'utf8');
+const modelGatewaySql = fs.readFileSync(modelGatewayMigrationPath, 'utf8');
 
 assert.match(sql, /CREATE TABLE profile_anamnesis_documents \(/);
 assert.match(sql, /tenant_id text PRIMARY KEY/);
@@ -74,4 +82,14 @@ assert.match(operationalStore, /idempotency_records/);
 assert.match(operationalStore, /usage_records/);
 assert.doesNotMatch(runtime, /LocalJsonDatabase|TestFileProfileAnamnesisDocumentStore/);
 
-console.log('[PASS] migration validation: Phase 3 PostgreSQL aggregate, operational stores, and runner invariants are explicit');
+assert.match(modelGatewaySql, /CREATE TABLE model_credentials \(/);
+assert.match(modelGatewaySql, /storage_mode text NOT NULL CHECK \(storage_mode IN \('session', 'encrypted'\)\)/);
+assert.match(modelGatewaySql, /CREATE TABLE model_configurations \(/);
+assert.match(modelGatewaySql, /per_run_spending_limit_micros numeric\(20,0\)/);
+assert.match(modelGatewaySql, /pricing_json jsonb NOT NULL/);
+assert.match(modelGatewaySql, /CREATE TABLE model_run_usage \(/);
+assert.match(modelGatewaySql, /CREATE TABLE model_node_usage \(/);
+assert.match(modelGatewaySql, /PRIMARY KEY \(tenant_id, user_id, credential_id\)/);
+assert.match(modelGatewaySql, /FOREIGN KEY \(tenant_id, user_id, credential_id\)/);
+
+console.log('[PASS] migration validation: Phase 3 aggregate, operational stores, runner invariants, and P3-AI-001 BYOK persistence are explicit');

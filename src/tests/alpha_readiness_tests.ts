@@ -35,6 +35,7 @@ async function main(): Promise<void> {
   assert.match(start, /Start-Process[\s\S]*-WindowStyle Hidden/);
   assert.match(read(path.join('scripts', 'alpha', 'web.ps1')), /--hostname 127\.0\.0\.1/);
   assert.match(common, /--pull never/);
+  assert.match(common, /PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO = 'true'/);
   pass('PostgreSQL and web bindings are loopback-only and setup never pulls implicitly');
 
   assert.match(common, /RandomNumberGenerator/);
@@ -134,13 +135,14 @@ async function main(): Promise<void> {
 
   const route = read(path.join('src', 'app', 'api', 'profile-anamnesis', 'route.ts'));
   assert.doesNotMatch(route, /body\.(?:actor|tenantId|userId|roles)/);
-  assert.match(route, /interviewEngine: 'deterministic'/);
+  assert.match(route, /interviewEngine: 'deterministic_demo_or_byok'/);
   const healthRoute = read(path.join('src', 'app', 'api', 'profile-anamnesis', 'health', 'route.ts'));
   assert.match(healthRoute, /persistence: configuration\.persistence/);
+  assert.match(healthRoute, /interviewEngine: 'deterministic_demo_or_byok'/);
   const client = read(path.join('src', 'app', 'profile-anamnesis-client.tsx'));
   assert.match(route, /Alpha 0\.1 local demo/);
   assert.match(client, /persistenceLabel\(state\.environment\.persistence\)/);
-  assert.match(client, /motor determinista/);
+  assert.match(client, /gateway BYOK configurable/);
   assert.match(client, /Continuar entrevista/);
   assert.match(client, /Detalle diagnóstico/);
   pass('browser readiness reports Alpha mode, persistence, interview status, resume, and diagnostics');

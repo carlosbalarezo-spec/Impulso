@@ -28,7 +28,7 @@ export async function GET() {
       environment: {
         label: configuration.alphaLocalDemo ? 'Alpha 0.1 local demo' : 'Development demo',
         persistence: configuration.persistence,
-        interviewEngine: 'deterministic',
+        interviewEngine: 'deterministic_demo_or_byok',
         serverOwnedActor: configuration.developmentDemoActor,
       },
     }, { status: health.ok ? 200 : 503 });

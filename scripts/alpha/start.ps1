@@ -36,7 +36,7 @@ try {
   do {
     if (Test-AlphaWebHealth $settings) {
       Write-Host "Alpha 0.1 local demo is ready: http://127.0.0.1:$($settings.WebPort)"
-      Write-Host 'Persistence: PostgreSQL. Interview engine: deterministic. Actor: server-owned local Alpha actor.'
+      Write-Host 'Persistence: PostgreSQL. Interview engine: explicit deterministic demo or probe-validated BYOK. Actor: server-owned local Alpha actor.'
       exit 0
     }
     if ($process.HasExited) { break }

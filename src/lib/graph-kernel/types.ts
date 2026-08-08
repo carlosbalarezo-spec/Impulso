@@ -62,6 +62,14 @@ export interface JoinPolicy {
   onBranchFailure: 'continue' | 'fail_graph';
 }
 
+export interface GraphModelPolicy {
+  minimumCapabilities: string[];
+  minimumReasoningLevel: 'economy' | 'balanced' | 'deep' | 'maximum';
+  maximumCostMicros: string;
+  structuredOutputSchemaId: string;
+  fallbackPolicy: 'disabled' | 'explicit_only';
+}
+
 export interface NodeDefinition {
   id: string;
   kind: NodeKind;
@@ -73,6 +81,7 @@ export interface NodeDefinition {
   retryPolicy?: RetryPolicy;
   timeoutPolicy?: TimeoutPolicy;
   budgetPolicy?: BudgetPolicy;
+  modelPolicy?: GraphModelPolicy;
   failureBehavior?: FailureBehavior;
   reviewGateId?: string;
   requiredReviewRole?: string;

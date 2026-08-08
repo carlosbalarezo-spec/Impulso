@@ -143,7 +143,7 @@ async function main() {
 
 async function successful(pending: ReturnType<typeof command>): Promise<SuccessResponse> {
   const result = await pending;
-  assert.equal(result.status, 200);
+  assert.equal(result.status, 200, result.body.ok ? undefined : `${result.body.error.code}: ${result.body.error.message}`);
   assert(result.body.ok, result.body.ok ? undefined : `${result.body.error.code}: ${result.body.error.message}`);
   return result.body;
 }

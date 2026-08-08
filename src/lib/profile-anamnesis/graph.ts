@@ -9,6 +9,7 @@ import {
   PROFILE_ANAMNESIS_GRAPH_ID,
   PROFILE_ANAMNESIS_GRAPH_VERSION,
 } from './types';
+import { ANAMNESIS_NODE_MODEL_POLICIES } from '../model-gateway/anamnesis';
 
 const anySchema: KernelValueSchema = { kind: 'any' };
 const stringSchema: KernelValueSchema = { kind: 'string' };
@@ -119,7 +120,7 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
     },
     budgetPolicy: {
       maxTokens: 10_000,
-      maxCost: 0,
+      maxCost: 100,
       currency: 'USD',
       warningRatio: 0.8,
       onExceeded: 'fail_graph',
@@ -151,11 +152,12 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
         id: 'generate_adaptive_question',
         kind: 'model',
         capabilityId: 'anamnesis_question_generator',
-        purpose: 'Produce one deterministic adaptive question from persisted evidence and unresolved items.',
+        purpose: 'Produce one adaptive question from persisted evidence and unresolved items.',
         inputSchema: anySchema,
         outputSchema: anySchema,
         allowedStateMutations: ['/phase', '/pendingQuestionId'],
         repeatable: true,
+        ...modelNodePolicies('generate_adaptive_question'),
         failureBehavior: 'suspend',
       },
       {
@@ -167,18 +169,20 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
         outputSchema: anySchema,
         allowedStateMutations: ['/phase', '/pendingQuestionId', '/lastTurnId', '/turnCount', '/evidenceCount'],
         repeatable: true,
+        ...modelNodePolicies('interpret_answer'),
         failureBehavior: 'suspend',
       },
       {
         id: 'update_hypotheses',
-        kind: 'deterministic',
-        purpose: 'Update explicit hypotheses and confidence from evidence links.',
+        kind: 'model',
+        capabilityId: 'anamnesis_hypothesis_updater',
+        purpose: 'Update explicit model hypotheses and confidence from supplied evidence links.',
         inputSchema: anySchema,
         outputSchema: anySchema,
         allowedStateMutations: ['/phase', '/hypothesisCount'],
         repeatable: true,
-        retryPolicy: noRetry(),
-        failureBehavior: 'fail_graph',
+        ...modelNodePolicies('update_hypotheses'),
+        failureBehavior: 'suspend',
       },
       {
         id: 'detect_gaps',
@@ -189,6 +193,7 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
         outputSchema: anySchema,
         allowedStateMutations: ['/phase', '/gapCount'],
         repeatable: true,
+        ...modelNodePolicies('detect_gaps'),
         failureBehavior: 'suspend',
       },
       {
@@ -206,18 +211,20 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
           '/maximumTurnReached',
         ],
         repeatable: true,
+        ...modelNodePolicies('detect_contradictions'),
         failureBehavior: 'suspend',
       },
       {
         id: 'request_clarification',
-        kind: 'deterministic',
+        kind: 'model',
+        capabilityId: 'anamnesis_question_generator',
         purpose: 'Create one clarification question for a blocking gap or contradiction.',
         inputSchema: anySchema,
         outputSchema: anySchema,
         allowedStateMutations: ['/phase', '/pendingQuestionId'],
         repeatable: true,
-        retryPolicy: noRetry(),
-        failureBehavior: 'fail_graph',
+        ...modelNodePolicies('generate_adaptive_question'),
+        failureBehavior: 'suspend',
       },
       {
         id: 'synthesize_identity',
@@ -227,6 +234,7 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
         inputSchema: anySchema,
         outputSchema: anySchema,
         allowedStateMutations: ['/phase', '/currentDraftId'],
+        ...modelNodePolicies('synthesize_identity'),
         failureBehavior: 'suspend',
       },
       {
@@ -265,6 +273,7 @@ export function createProfileAnamnesisGraphDefinition(): GraphDefinition {
         outputSchema: anySchema,
         allowedStateMutations: ['/phase', '/currentDraftId'],
         repeatable: true,
+        ...modelNodePolicies('revise_identity'),
         failureBehavior: 'suspend',
       },
       {
@@ -364,6 +373,13 @@ export function createProfileAnamnesisCapabilityRegistry(): CapabilityRegistry {
     allowedTools: [],
   });
   registry.register({
+    id: 'anamnesis_hypothesis_updater',
+    kind: 'model',
+    purpose: 'Provider-neutral structured hypothesis extraction and updating.',
+    allowedNodeKinds: ['model'],
+    allowedTools: [],
+  });
+  registry.register({
     id: 'anamnesis_answer_interpreter',
     kind: 'model',
     purpose: 'Deterministic structured interpretation of user answer data.',
@@ -413,6 +429,28 @@ function noRetry() {
 
 function fastTimeout() {
   return { timeoutMs: 5_000, onTimeout: 'fail_graph' as const };
+}
+
+function modelNodePolicies(nodeId: keyof typeof ANAMNESIS_NODE_MODEL_POLICIES) {
+  const policy = ANAMNESIS_NODE_MODEL_POLICIES[nodeId];
+  return {
+    retryPolicy: { maxAttempts: 1, initialBackoffMs: 250, maxBackoffMs: 250, backoffMultiplier: 1 },
+    timeoutPolicy: { timeoutMs: policy.timeoutMs, onTimeout: 'retry' as const },
+    budgetPolicy: {
+      maxTokens: policy.maximumOutputTokens + 20_000,
+      maxCost: Number(policy.maximumCostMicros) / 1_000_000,
+      currency: 'USD',
+      warningRatio: 0.8,
+      onExceeded: 'suspend' as const,
+    },
+    modelPolicy: {
+      minimumCapabilities: policy.minimumCapabilities,
+      minimumReasoningLevel: policy.minimumReasoningLevel,
+      maximumCostMicros: policy.maximumCostMicros.toString(),
+      structuredOutputSchemaId: policy.schemaId,
+      fallbackPolicy: policy.fallbackAllowed ? 'explicit_only' as const : 'disabled' as const,
+    },
+  };
 }
 
 function edge(id: string, from: string, to: string) {

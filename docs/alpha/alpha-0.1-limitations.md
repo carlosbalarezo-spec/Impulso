@@ -15,12 +15,12 @@ Alpha 0.1 operationalizes the existing Phase 3 Profile Anamnesis implementation 
 
 ## What this Alpha does not validate
 
-- Real adaptive interview intelligence. Questions and interpretations are produced by deterministic Phase 3 capabilities.
-- Real identity-writing quality or the behavior of any model provider.
+- Real adaptive interview intelligence unless the operator deliberately configures a BYOK provider/model, stores a server-side credential, and passes the exact endpoint/model capability probe. Deterministic mode remains the default local pilot behavior.
+- General model quality, privacy, residency, retention, or pricing claims. A successful synthetic probe establishes only the recorded technical capabilities for that exact configuration.
 - Production authentication or authorization. Alpha uses fixed server-owned local owner and reviewer actors; request bodies cannot choose identity.
 - Public deployment, remote access, TLS, multi-device use, or production operations.
 - Editorial workflows, radial navigation, publishing, video, analytics, or learning.
-- External model, TTS, video, or other provider credentials.
+- TTS, video, or other non-Anamnesis provider credentials. Model keys entered for P3-AI-001 remain user-owned and server-only.
 
 ## Operational boundaries
 
@@ -31,5 +31,8 @@ Alpha 0.1 operationalizes the existing Phase 3 Profile Anamnesis implementation 
 - Docker Desktop and a locally available approved `postgres:17-alpine` image are prerequisites. Their absence is reported, not fixed automatically.
 - `alpha:stop` preserves data. Only `npm.cmd run alpha:reset -- --confirm` deletes the isolated Alpha volume.
 - The generated `.alpha\alpha.env` file is local, ignored, and must not be shared.
+- Alpha has no production authentication, TLS, secret manager, or remote deployment. Use only disposable/development provider keys if deliberately exercising BYOK locally.
+- Session-only model keys disappear when the application runtime ends. Encrypted-at-rest mode requires an environment-owned 32-byte master key and an operator-managed rotation process.
+- Live provider tests are optional, synthetic, and excluded from normal smoke and regression lanes.
 
 Passing this Alpha is evidence about workflow, usability, persistence, isolation, review, and versioning only. It is not evidence that Phase 4 is ready or authorized.

@@ -12,6 +12,7 @@ export interface ProfileAnamnesisConfiguration {
   migrationMode: ProfileAnamnesisMigrationMode;
   developmentDemoActor: boolean;
   alphaLocalDemo: boolean;
+  deterministicModelDemo: boolean;
 }
 
 export type ProfileAnamnesisEnvironment = Readonly<Record<string, string | undefined>>;
@@ -29,6 +30,11 @@ export function readProfileAnamnesisConfiguration(
     environment.PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO,
     false,
     'PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO',
+  );
+  const deterministicModelDemo = parseBoolean(
+    environment.PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO,
+    mode !== 'production' && (mode === 'test' || developmentDemoActor || alphaLocalDemo),
+    'PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO',
   );
   const requestedPersistence = environment.PROFILE_ANAMNESIS_PERSISTENCE;
   const persistence = requestedPersistence === undefined
@@ -61,6 +67,9 @@ export function readProfileAnamnesisConfiguration(
   if (alphaLocalDemo && persistence !== 'postgres') {
     throw configurationError('Alpha 0.1 local demo requires PostgreSQL persistence and never falls back to memory');
   }
+  if (mode === 'production' && deterministicModelDemo) {
+    throw configurationError('Production cannot enable the deterministic model demo');
+  }
 
   return {
     mode,
@@ -79,6 +88,7 @@ export function readProfileAnamnesisConfiguration(
     migrationMode,
     developmentDemoActor,
     alphaLocalDemo,
+    deterministicModelDemo,
   };
 }
 

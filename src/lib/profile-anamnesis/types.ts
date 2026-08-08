@@ -265,6 +265,7 @@ export type IdentityDraftStatus = 'draft' | 'submitted' | 'revision_requested' |
 export interface IdentityDraftRecord {
   id: string;
   tenantId: string;
+  ownerUserId: string;
   profileId: string;
   sessionId: string;
   graphRunId: string;
@@ -349,23 +350,44 @@ export interface AnswerInterpretationOutput {
   tokenUsage: number;
 }
 
+export type Awaitable<T> = T | Promise<T>;
+
+export interface AnamnesisModelExecutionMetadata {
+  provider: string;
+  model: string;
+  capability: string;
+  protocol: string;
+  tokenUsage: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostMicros?: string;
+  reportedCostMicros?: string;
+  reconciledCostMicros?: string;
+  pricingState: 'configured' | 'unknown' | 'stale';
+  budgetWarning: boolean;
+  attempts: number;
+  latencyMs: number;
+  outputSchemaValid: boolean;
+  fallbackUsed: boolean;
+}
+
 export interface AnamnesisCapabilitySet {
-  generateQuestion(input: QuestionGenerationInput): AdaptiveQuestionRecord;
-  interpretAnswer(input: AnswerInterpretationInput): AnswerInterpretationOutput;
+  generateQuestion(input: QuestionGenerationInput): Awaitable<AdaptiveQuestionRecord>;
+  interpretAnswer(input: AnswerInterpretationInput): Awaitable<AnswerInterpretationOutput>;
   updateHypotheses(input: {
     session: InterviewSessionRecord;
     previous: HypothesisRecord[];
     evidence: EvidenceRecord[];
-  }): HypothesisRecord[];
+  }): Awaitable<HypothesisRecord[]>;
   detectGaps(input: {
     session: InterviewSessionRecord;
     hypotheses: HypothesisRecord[];
-  }): GapRecord[];
+  }): Awaitable<GapRecord[]>;
   detectContradictions(input: {
     session: InterviewSessionRecord;
     hypotheses: HypothesisRecord[];
     evidence: EvidenceRecord[];
-  }): ContradictionRecord[];
+  }): Awaitable<ContradictionRecord[]>;
   synthesizeIdentity(input: {
     profile: ProfileRecord;
     session: InterviewSessionRecord;
@@ -373,12 +395,13 @@ export interface AnamnesisCapabilitySet {
     evidence: EvidenceRecord[];
     gaps: GapRecord[];
     contradictions: ContradictionRecord[];
-  }): IdentityPackage;
+  }): Awaitable<IdentityPackage>;
   reviseIdentity(input: {
     draft: IdentityDraftRecord;
     reviewerNotes: string;
     evidence: EvidenceRecord[];
-  }): IdentityPackage;
+  }): Awaitable<IdentityPackage>;
+  executionMetadata?(value: object): AnamnesisModelExecutionMetadata | undefined;
 }
 
 export interface InterviewInputEnvelope {
@@ -432,4 +455,3 @@ export interface ProfileSummaryProjection {
 export interface ProfileAnamnesisIdFactory {
   next(prefix: string): string;
 }
-

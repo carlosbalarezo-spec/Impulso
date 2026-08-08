@@ -26,6 +26,8 @@ import { PostgresGraphOperationalQueryService } from './postgresOperationalQuery
 import type { ProfileAnamnesisOperationalTelemetry } from './operationalTelemetry';
 import { StructuredProfileAnamnesisTelemetry } from './operationalTelemetry';
 import type { ActorScope } from './types';
+import { ConfiguredAnamnesisCapabilities } from '../model-gateway/anamnesis';
+import { createModelGatewayRuntime, type ModelGatewayRuntime } from '../model-gateway/runtime';
 
 export interface ProfileAnamnesisServerRuntime {
   application: ProfileAnamnesisApplicationService;
@@ -33,6 +35,7 @@ export interface ProfileAnamnesisServerRuntime {
   persistence: ProfileAnamnesisConfiguration['persistence'];
   operationalQueries?: PostgresGraphOperationalQueryService;
   health?: ProfileAnamnesisHealthResult;
+  modelGateway?: ModelGatewayRuntime;
   close(): Promise<void>;
 }
 
@@ -100,19 +103,28 @@ export async function createProfileAnamnesisServerRuntime(
       database,
       options.telemetry ?? new StructuredProfileAnamnesisTelemetry(),
     );
-    const workflow = new ProfileAnamnesisWorkflow(
+    const modelGateway = await createModelGatewayRuntime({ database, configuration });
+    const configuredWorkflow = new ProfileAnamnesisWorkflow(
       repository,
-      new DeterministicAnamnesisCapabilities(ids, now),
+      new ConfiguredAnamnesisCapabilities(
+        modelGateway.configurations,
+        modelGateway.gateway,
+        new DeterministicAnamnesisCapabilities(ids, now),
+        ids,
+        now,
+        configuration.deterministicModelDemo,
+      ),
       ids,
       now,
       { operational },
     );
     return {
-      application: new ProfileAnamnesisApplicationService(repository, workflow),
+      application: new ProfileAnamnesisApplicationService(repository, configuredWorkflow),
       mode: configuration.mode,
       persistence: 'postgres',
       operationalQueries: new PostgresGraphOperationalQueryService(database),
       health,
+      modelGateway,
       close: async () => {
         if (ownsDatabase && isNodeProvider(database)) await database.close();
       },

@@ -2,7 +2,8 @@
 
 ## Active Authorization
 
-Current authorized activity: Phase 3 Operationalization Gate P3-OG-001.
+Current authorized activity: P3-AI-001 BYOK Multi-Provider Model Gateway, an
+additional Phase 3 gate for Profile Anamnesis. It is not Phase 4.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
@@ -12,6 +13,12 @@ Phase 3 is implemented and operationalized on
 `codex/profile-anamnesis-operationalization` from verified baseline
 `214aa095ae8fed5adc8b9b090d9d71fa304c9e25`. P3-OG-001 adds real PostgreSQL
 execution and remains within Phase 3.
+
+Alpha 0.1 Identity readiness is committed at
+`d4b2f9de0e108ea65bcb89d76ddf9ddda07f2f83`. P3-AI-001 adds a
+provider-neutral, user/tenant-scoped model gateway, probe-gated provider/model
+configuration, BYOK security, normalized reasoning, structured evidence
+controls, budgets, and private synthetic evaluation on top of that baseline.
 
 RCG-001 established `D:\Impulso` as canonical, preserved `D:\Impulso II` as a
 read-only donor snapshot, and separated Profile Anamnesis from the editorial
@@ -122,7 +129,8 @@ Additional completed boundaries:
 
 - tenant/user-scoped profile and identity repositories;
 - PostgreSQL production adapter contract and test-only restoration adapter;
-- deterministic provider-neutral capabilities;
+- provider-neutral deterministic capabilities plus explicit real-model BYOK
+  capabilities behind provider/model/endpoint probes;
 - durable review suspension, revision, rejection, cancellation, and approval;
 - immutable identity versioning and supersession;
 - typed application services and a minimal accessible text-first UI;
@@ -135,13 +143,18 @@ Additional completed boundaries:
 - real PostgreSQL migration, JSONB, row-lock, optimistic-concurrency, exact
   accounting, isolation, health, and A→B→C→D runtime-reconstruction evidence;
 - server-owned actor resolution with an explicit development demo and a
-  fail-closed production boundary.
+  fail-closed production boundary;
+- native OpenAI Responses, Anthropic Messages, and Gemini generateContent
+  adapters plus probe-gated compatible presets;
+- server-only session credentials or AES-256-GCM encrypted-at-rest credentials;
+- normalized reasoning, node/run cost limits, structured-output/evidence
+  validation, settings UI, and private synthetic evaluation.
 
 Explicitly excluded from Phase 3:
 
 - radial/editorial navigation and every Phase 4 workflow;
-- real model, production authentication provider, voice, or external
-  integration.
+- production authentication provider, voice, provider-funded billing, or other
+  external integration beyond the explicitly configured BYOK model boundary.
 
 ## Phase 4 - Editorial Vertical Slice
 
@@ -192,7 +205,7 @@ Purpose:
 - duplicate detection;
 - source assessment;
 - ranking;
-- real model providers;
+- additional model-provider expansion outside the P3-AI-001 BYOK boundary;
 - media-generation providers;
 - transcription providers;
 - publication platforms;

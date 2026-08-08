@@ -105,15 +105,12 @@ async function generateQuestion(
 ): Promise<NodeExecutionResult> {
   const scope = profileScopeFromState(context);
   const data = await readInterviewData(dependencies.repository, scope, stateString(context, 'sessionId'));
-  const question = dependencies.capabilities.generateQuestion(data);
+  const question = await dependencies.capabilities.generateQuestion(data);
   await dependencies.repository.saveQuestion(scope, question);
-  context.recordModelCall(`question-${question.id}`, {
-    provider: 'deterministic',
-    capability: 'anamnesis_question_generator',
-    tokenUsage: 48,
-    outputSchemaValid: true,
+  const usage = recordCapabilityCall(context, dependencies, `question-${question.id}`, question, {
+    capability: 'anamnesis_question_generator', tokenUsage: 48,
   });
-  return questionSuspensionResult(question, 'awaiting_answer');
+  return { ...questionSuspensionResult(question, 'awaiting_answer'), ...usage };
 }
 
 async function requestClarification(
@@ -122,12 +119,15 @@ async function requestClarification(
 ): Promise<NodeExecutionResult> {
   const scope = profileScopeFromState(context);
   const data = await readInterviewData(dependencies.repository, scope, stateString(context, 'sessionId'));
-  const question = dependencies.capabilities.generateQuestion(data);
+  const question = await dependencies.capabilities.generateQuestion(data);
   if (!question.isClarification) {
     throw new GraphKernelError('CLARIFICATION_TARGET_MISSING', 'No blocking clarification target is available');
   }
   await dependencies.repository.saveQuestion(scope, question);
-  return questionSuspensionResult(question, 'awaiting_clarification');
+  const usage = recordCapabilityCall(context, dependencies, `clarification-${question.id}`, question, {
+    capability: 'anamnesis_question_generator', tokenUsage: 48,
+  });
+  return { ...questionSuspensionResult(question, 'awaiting_clarification'), ...usage };
 }
 
 async function interpretAnswer(
@@ -164,7 +164,7 @@ async function interpretAnswer(
     createdAt: dependencies.now(),
   };
   const persistedTurn = await dependencies.repository.appendTurn(scope, turn);
-  const interpretation = dependencies.capabilities.interpretAnswer({ session, question, turn: persistedTurn });
+  const interpretation = await dependencies.capabilities.interpretAnswer({ session, question, turn: persistedTurn });
   const existingEvidence = await dependencies.repository.listEvidence(scope, session.id);
   const newEvidence: EvidenceRecord[] = interpretation.signals.map((signal) => ({
     id: `evidence-${hashSensitiveValue(`${persistedTurn.id}:${signal.dimension}`).slice(0, 24)}`,
@@ -183,11 +183,8 @@ async function interpretAnswer(
   }));
   const evidenceById = new Map([...existingEvidence, ...newEvidence].map((record) => [record.id, record]));
   const evidence = await dependencies.repository.replaceEvidence(scope, session.id, [...evidenceById.values()]);
-  context.recordModelCall(`interpretation-${persistedTurn.id}`, {
-    provider: 'deterministic',
-    capability: 'anamnesis_answer_interpreter',
-    tokenUsage: interpretation.tokenUsage,
-    outputSchemaValid: true,
+  const usage = recordCapabilityCall(context, dependencies, `interpretation-${persistedTurn.id}`, interpretation, {
+    capability: 'anamnesis_answer_interpreter', tokenUsage: interpretation.tokenUsage,
     injectionLikeContentDetected: interpretation.injectionLikeContentDetected,
   });
   return {
@@ -204,7 +201,7 @@ async function interpretAnswer(
       replacePatch('/turnCount', persistedTurn.ordinal),
       replacePatch('/evidenceCount', evidence.length),
     ],
-    tokenUsage: interpretation.tokenUsage,
+    ...usage,
   };
 }
 
@@ -216,14 +213,18 @@ async function updateHypotheses(
   const session = await requireSession(dependencies.repository, scope, stateString(context, 'sessionId'));
   const previous = await dependencies.repository.listHypotheses(scope, session.id);
   const evidence = await dependencies.repository.listEvidence(scope, session.id);
-  const hypotheses = dependencies.capabilities.updateHypotheses({ session, previous, evidence });
+  const hypotheses = await dependencies.capabilities.updateHypotheses({ session, previous, evidence });
   await dependencies.repository.replaceHypotheses(scope, session.id, hypotheses);
+  const usage = recordCapabilityCall(context, dependencies, `hypotheses-${session.id}-${session.turnCount}`, hypotheses, {
+    capability: 'anamnesis_hypothesis_updater', tokenUsage: 48, hypothesisCount: hypotheses.length,
+  });
   return {
     output: payloadOf({ hypothesisCount: hypotheses.length }),
     patches: [
       replacePatch('/phase', 'detecting_gaps'),
       replacePatch('/hypothesisCount', hypotheses.length),
     ],
+    ...usage,
   };
 }
 
@@ -234,13 +235,10 @@ async function detectGaps(
   const scope = profileScopeFromState(context);
   const session = await requireSession(dependencies.repository, scope, stateString(context, 'sessionId'));
   const hypotheses = await dependencies.repository.listHypotheses(scope, session.id);
-  const gaps = dependencies.capabilities.detectGaps({ session, hypotheses });
+  const gaps = await dependencies.capabilities.detectGaps({ session, hypotheses });
   await dependencies.repository.replaceGaps(scope, session.id, gaps);
-  context.recordModelCall(`gaps-${session.id}-${session.turnCount}`, {
-    provider: 'deterministic',
-    capability: 'anamnesis_gap_detector',
-    tokenUsage: 32,
-    outputSchemaValid: true,
+  const usage = recordCapabilityCall(context, dependencies, `gaps-${session.id}-${session.turnCount}`, gaps, {
+    capability: 'anamnesis_gap_detector', tokenUsage: 32,
     gapCount: gaps.length,
   });
   return {
@@ -249,7 +247,7 @@ async function detectGaps(
       replacePatch('/phase', 'detecting_contradictions'),
       replacePatch('/gapCount', gaps.length),
     ],
-    tokenUsage: 32,
+    ...usage,
   };
 }
 
@@ -262,7 +260,7 @@ async function detectContradictions(
   const hypotheses = await dependencies.repository.listHypotheses(scope, session.id);
   const evidence = await dependencies.repository.listEvidence(scope, session.id);
   const gaps = await dependencies.repository.listGaps(scope, session.id);
-  const contradictions = dependencies.capabilities.detectContradictions({ session, hypotheses, evidence });
+  const contradictions = await dependencies.capabilities.detectContradictions({ session, hypotheses, evidence });
   await dependencies.repository.replaceContradictions(scope, session.id, contradictions);
   const blocking = [
     ...gaps.filter((gap) => gap.severity === 'blocking' && gap.clarificationStatus === 'unrequested'),
@@ -287,11 +285,8 @@ async function detectContradictions(
     : blocking.length > 0
       ? 'clarify'
       : 'continue';
-  context.recordModelCall(`contradictions-${session.id}-${session.turnCount}`, {
-    provider: 'deterministic',
-    capability: 'anamnesis_contradiction_detector',
-    tokenUsage: 32,
-    outputSchemaValid: true,
+  const usage = recordCapabilityCall(context, dependencies, `contradictions-${session.id}-${session.turnCount}`, contradictions, {
+    capability: 'anamnesis_contradiction_detector', tokenUsage: 32,
     contradictionCount: contradictions.length,
   });
   return {
@@ -303,7 +298,7 @@ async function detectContradictions(
       replacePatch('/shouldSynthesize', route === 'synthesize'),
       replacePatch('/maximumTurnReached', maximumTurnReached),
     ],
-    tokenUsage: 32,
+    ...usage,
   };
 }
 
@@ -313,7 +308,7 @@ async function synthesizeIdentity(
 ): Promise<NodeExecutionResult> {
   const scope = profileScopeFromState(context);
   const data = await readInterviewData(dependencies.repository, scope, stateString(context, 'sessionId'));
-  const identity = dependencies.capabilities.synthesizeIdentity(data);
+  const identity = await dependencies.capabilities.synthesizeIdentity(data);
   assertIdentityPackage(identity, new Set(data.evidence.map((record) => record.id)));
   const previousDraft = await dependencies.repository.getLatestDraft(scope, data.session.id);
   if (previousDraft) {
@@ -322,6 +317,7 @@ async function synthesizeIdentity(
   const draft: IdentityDraftRecord = {
     id: `draft-${hashSensitiveValue(`${data.session.id}:1`).slice(0, 24)}`,
     tenantId: scope.tenantId,
+    ownerUserId: data.session.userId,
     profileId: scope.profileId,
     sessionId: data.session.id,
     graphRunId: data.session.graphRunId,
@@ -332,11 +328,8 @@ async function synthesizeIdentity(
     createdAt: dependencies.now(),
   };
   await dependencies.repository.createDraft(scope, draft);
-  context.recordModelCall(`synthesis-${draft.id}`, {
-    provider: 'deterministic',
-    capability: 'anamnesis_identity_synthesizer',
-    tokenUsage: 160,
-    outputSchemaValid: true,
+  const usage = recordCapabilityCall(context, dependencies, `synthesis-${draft.id}`, identity, {
+    capability: 'anamnesis_identity_synthesizer', tokenUsage: 160,
     evidenceReferenceCount: identity.evidenceReferences.length,
     unresolvedCount: identity.unresolvedAssumptions.length,
   });
@@ -352,7 +345,7 @@ async function synthesizeIdentity(
       summary: 'El borrador está listo. Envíalo explícitamente a revisión humana durable.',
     }),
     patches: [replacePatch('/phase', 'draft_ready'), replacePatch('/currentDraftId', draft.id)],
-    tokenUsage: 160,
+    ...usage,
   };
 }
 
@@ -419,11 +412,16 @@ async function reviseIdentity(
   }
   const evidence = await dependencies.repository.listEvidence(scope, session.id);
   const reviewerNotes = requireString(decision, 'notes');
-  const identity = dependencies.capabilities.reviseIdentity({ draft: currentDraft, reviewerNotes, evidence });
+  const identity = await dependencies.capabilities.reviseIdentity({
+    draft: { ...currentDraft, ownerUserId: session.userId },
+    reviewerNotes,
+    evidence,
+  });
   assertIdentityPackage(identity, new Set(evidence.map((record) => record.id)));
   const revision = currentDraft.revision + 1;
   const revisedDraft: IdentityDraftRecord = {
     ...currentDraft,
+    ownerUserId: session.userId,
     id: `draft-${hashSensitiveValue(`${session.id}:${revision}`).slice(0, 24)}`,
     revision,
     parentDraftId: currentDraft.id,
@@ -434,17 +432,14 @@ async function reviseIdentity(
     reviewTaskId: undefined,
   };
   await dependencies.repository.createDraft(scope, revisedDraft);
-  context.recordModelCall(`revision-${revisedDraft.id}`, {
-    provider: 'deterministic',
-    capability: 'anamnesis_identity_synthesizer',
-    tokenUsage: 96,
-    outputSchemaValid: true,
+  const usage = recordCapabilityCall(context, dependencies, `revision-${revisedDraft.id}`, identity, {
+    capability: 'anamnesis_identity_synthesizer', tokenUsage: 96,
     revision,
   });
   return {
     output: payloadOf({ draftId: revisedDraft.id, sessionId: session.id, revision }),
     patches: [replacePatch('/phase', 'draft_revised'), replacePatch('/currentDraftId', revisedDraft.id)],
-    tokenUsage: 96,
+    ...usage,
   };
 }
 
@@ -554,6 +549,59 @@ function questionSuspensionResult(question: AdaptiveQuestionRecord, phase: strin
     patches: [replacePatch('/phase', phase), replacePatch('/pendingQuestionId', question.id)],
     tokenUsage: 48,
   };
+}
+
+function recordCapabilityCall(
+  context: NodeExecutionContext,
+  dependencies: ProfileAnamnesisHandlerDependencies,
+  callId: string,
+  value: object,
+  fallback: JsonObject & { capability: string; tokenUsage: number },
+): Pick<NodeExecutionResult, 'tokenUsage' | 'cost'> {
+  const metadata = dependencies.capabilities.executionMetadata?.(value);
+  if (!metadata) {
+    context.recordModelCall(callId, {
+      provider: 'deterministic',
+      model: 'deterministic-profile-anamnesis-v1',
+      protocol: 'deterministic',
+      outputSchemaValid: true,
+      cost: 0,
+      currency: 'USD',
+      ...fallback,
+    });
+    return { tokenUsage: fallback.tokenUsage, cost: 0 };
+  }
+  const cost = microsToDollars(metadata.reconciledCostMicros);
+  context.recordModelCall(callId, {
+    provider: metadata.provider,
+    model: metadata.model,
+    capability: metadata.capability,
+    protocol: metadata.protocol,
+    tokenUsage: metadata.tokenUsage,
+    inputTokens: metadata.inputTokens,
+    outputTokens: metadata.outputTokens,
+    estimatedCostMicros: metadata.estimatedCostMicros ?? 'unknown',
+    reportedCostMicros: metadata.reportedCostMicros ?? 'unknown',
+    reconciledCostMicros: metadata.reconciledCostMicros ?? 'unknown',
+    pricingState: metadata.pricingState,
+    budgetWarning: metadata.budgetWarning,
+    attempts: metadata.attempts,
+    latencyMs: metadata.latencyMs,
+    outputSchemaValid: metadata.outputSchemaValid,
+    fallbackUsed: metadata.fallbackUsed,
+    cost,
+    currency: 'USD',
+  });
+  return { tokenUsage: metadata.tokenUsage, cost };
+}
+
+function microsToDollars(value: string | undefined): number {
+  if (value === undefined) return 0;
+  const micros = BigInt(value);
+  if (micros > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new GraphKernelError('MODEL_COST_OUT_OF_RANGE', 'Model call cost is outside the supported event range');
+  }
+  return Number(micros) / 1_000_000;
 }
 
 async function readInterviewData(

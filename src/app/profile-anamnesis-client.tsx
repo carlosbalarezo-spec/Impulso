@@ -8,6 +8,7 @@ import type {
   IdentityVersionRecord,
   ProfileSummaryProjection,
 } from '@/lib/profile-anamnesis';
+import ModelSettingsPanel from './model-settings-panel';
 
 interface UiState {
   ok: true;
@@ -20,7 +21,7 @@ interface UiState {
 interface BrowserEnvironment {
   label: string;
   persistence: 'memory' | 'postgres';
-  interviewEngine: 'deterministic';
+  interviewEngine: 'deterministic_demo_or_byok';
   serverOwnedActor: boolean;
 }
 
@@ -189,11 +190,13 @@ export default function ProfileAnamnesisClient() {
           <div>
             <strong>{state.environment?.label ?? 'Verificando entorno local'}</strong>
             <small>{state.environment
-              ? `${persistenceLabel(state.environment.persistence)} · motor determinista`
+              ? `${persistenceLabel(state.environment.persistence)} · gateway BYOK configurable`
               : 'Comprobando persistencia…'}</small>
           </div>
         </div>
       </header>
+
+      <ModelSettingsPanel />
 
       <div className="shell-grid">
         <aside className="profile-rail" aria-labelledby="profiles-heading">

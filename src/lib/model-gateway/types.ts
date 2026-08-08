@@ -1,0 +1,406 @@
+import type { JsonObject, JsonValue } from '../graph-kernel';
+
+export const PROVIDER_IDS = [
+  'openai',
+  'anthropic',
+  'google-gemini',
+  'moonshot-kimi',
+  'deepseek',
+  'alibaba-qwen',
+  'zhipu-glm',
+  'minimax',
+  'bytedance-doubao',
+  'custom-openai-compatible',
+] as const;
+
+export type ModelProviderId = typeof PROVIDER_IDS[number];
+export type ProviderProtocol = 'openai-responses' | 'anthropic-messages' | 'google-generate-content' | 'openai-compatible';
+export type ProviderCompatibilityState = 'native' | 'requires_probe';
+export type ReasoningLevel = 'economy' | 'balanced' | 'deep' | 'maximum';
+export type CredentialStorageMode = 'session' | 'encrypted';
+export type CredentialVerificationStatus = 'untested' | 'verified' | 'failed' | 'deleted';
+export type PricingState = 'configured' | 'unknown' | 'stale';
+export type ModelErrorClass =
+  | 'authentication'
+  | 'rate_limit'
+  | 'timeout'
+  | 'provider'
+  | 'malformed_output'
+  | 'schema_violation'
+  | 'unsupported_parameter'
+  | 'budget'
+  | 'configuration'
+  | 'capability'
+  | 'security';
+
+export type AnamnesisModelCapability =
+  | 'adaptive_question'
+  | 'answer_interpretation'
+  | 'hypothesis_update'
+  | 'gap_detection'
+  | 'contradiction_detection'
+  | 'identity_synthesis'
+  | 'identity_revision';
+
+export interface ModelCapabilities {
+  structuredJson: boolean;
+  schemaCompliance: boolean;
+  reasoningControls: boolean;
+  contextWindowTokens?: number;
+  maxOutputTokens?: number;
+  toolSupport: boolean;
+  streaming: boolean;
+  multimodality: Array<'text' | 'image' | 'audio' | 'video' | 'document'>;
+  temperature: boolean;
+  seed: boolean;
+  tokenUsageReporting: boolean;
+  costReporting: boolean;
+  rateLimitHeaders: boolean;
+  unsupportedParameters: string[];
+}
+
+export interface ModelPricing {
+  state: PricingState;
+  currency: 'USD';
+  inputMicrosPerMillionTokens?: bigint;
+  outputMicrosPerMillionTokens?: bigint;
+  effectiveAt?: string;
+  source?: string;
+}
+
+export interface ProviderPreset {
+  id: ModelProviderId;
+  label: string;
+  protocol: ProviderProtocol;
+  compatibility: ProviderCompatibilityState;
+  baseUrl?: string;
+  authentication: 'bearer' | 'x-api-key' | 'x-goog-api-key';
+  apiPath: string;
+  documentationUrl: string;
+  defaultModels: string[];
+  declaredCapabilities: ModelCapabilities;
+  parameterNames: {
+    reasoning?: string;
+    temperature?: string;
+    seed?: string;
+    maxOutputTokens: string;
+  };
+  notes: string[];
+}
+
+export interface ModelRegistration {
+  providerId: ModelProviderId;
+  modelId: string;
+  capabilities: ModelCapabilities;
+  pricing: ModelPricing;
+  registeredAt: string;
+}
+
+export interface CapabilityProbeResult {
+  providerId: ModelProviderId;
+  modelId: string;
+  endpoint: string;
+  passed: boolean;
+  checkedAt: string;
+  expiresAt: string;
+  capabilities: ModelCapabilities;
+  checks: Array<{
+    name: keyof ModelCapabilities | 'authentication' | 'endpoint' | 'schema_round_trip';
+    passed: boolean;
+    detail: string;
+  }>;
+  latencyMs: number;
+  errorClass?: ModelErrorClass;
+}
+
+export interface CredentialScope {
+  tenantId: string;
+  userId: string;
+}
+
+export interface CredentialRecord extends CredentialScope {
+  id: string;
+  providerId: ModelProviderId;
+  storageMode: CredentialStorageMode;
+  maskedSuffix: string;
+  verificationStatus: CredentialVerificationStatus;
+  ciphertext?: string;
+  encryption?: {
+    algorithm: 'aes-256-gcm';
+    keyId: string;
+    iv: string;
+    authTag: string;
+    version: 1;
+  };
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+}
+
+export type SafeCredentialRecord = Omit<CredentialRecord, 'ciphertext' | 'encryption'> & {
+  encryption?: { algorithm: 'aes-256-gcm'; keyId: string; version: 1 };
+};
+
+export interface ExplicitFallbackPolicy {
+  enabled: boolean;
+  routes: Array<{
+    providerId: ModelProviderId;
+    modelId: string;
+    credentialId: string;
+    endpoint?: string;
+  }>;
+  maximumAdditionalCostMicros: bigint;
+  dataRoutingConsent: boolean;
+  eligibleErrorClasses: ModelErrorClass[];
+  crossProviderTransmissionAllowed: boolean;
+}
+
+export interface ModelConfiguration extends CredentialScope {
+  providerId: ModelProviderId;
+  credentialId: string;
+  endpoint?: string;
+  modelId: string;
+  reasoningLevel: ReasoningLevel;
+  perRunSpendingLimitMicros: bigint;
+  warningThresholdBps: number;
+  pricing: ModelPricing;
+  enabled: boolean;
+  fallback: ExplicitFallbackPolicy;
+  latestProbe?: CapabilityProbeResult;
+  lastSuccessfulTestAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SafeModelConfiguration extends Omit<ModelConfiguration, 'perRunSpendingLimitMicros' | 'fallback' | 'pricing'> {
+  perRunSpendingLimitMicros: string;
+  fallback: Omit<ExplicitFallbackPolicy, 'maximumAdditionalCostMicros'> & {
+    maximumAdditionalCostMicros: string;
+  };
+  pricing: Omit<ModelPricing, 'inputMicrosPerMillionTokens' | 'outputMicrosPerMillionTokens'> & {
+    inputMicrosPerMillionTokens?: string;
+    outputMicrosPerMillionTokens?: string;
+  };
+}
+
+export interface NodeModelPolicy {
+  capability: AnamnesisModelCapability;
+  minimumCapabilities: Array<keyof ModelCapabilities>;
+  minimumReasoningLevel: ReasoningLevel;
+  maximumCostMicros: bigint;
+  maximumOutputTokens: number;
+  timeoutMs: number;
+  schemaId: string;
+  schema: JsonObject;
+  maxRepairAttempts: number;
+  fallbackAllowed: boolean;
+}
+
+export interface ModelPrompt {
+  system: string;
+  untrustedData: JsonValue;
+}
+
+export interface ModelInvocationRequest<T> {
+  providerId: ModelProviderId;
+  modelId: string;
+  endpoint: string;
+  credential: string;
+  prompt: ModelPrompt;
+  policy: NodeModelPolicy;
+  reasoningLevel: ReasoningLevel;
+  reasoningParameters: JsonObject;
+  validate(value: unknown): T;
+  runId: string;
+  nodeId: string;
+  tenantId: string;
+  profileId: string;
+  signal?: AbortSignal;
+}
+
+export interface RawModelUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  reportedCostMicros?: bigint;
+}
+
+export interface RawModelResult {
+  text: string;
+  usage: RawModelUsage;
+  providerRequestId?: string;
+  providerModel?: string;
+  finishReason?: string;
+}
+
+export interface ModelExecutionMetadata {
+  providerId: ModelProviderId;
+  modelId: string;
+  protocol: ProviderProtocol | 'deterministic';
+  capability: AnamnesisModelCapability;
+  graphRunId: string;
+  nodeId: string;
+  attempts: number;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimatedCostMicros?: bigint;
+  reportedCostMicros?: bigint;
+  reconciledCostMicros?: bigint;
+  pricingState: PricingState;
+  budgetWarning: boolean;
+  outputSchemaValid: boolean;
+  providerRequestId?: string;
+  fallbackUsed: boolean;
+}
+
+export interface ModelExecutionResult<T> {
+  output: T;
+  metadata: ModelExecutionMetadata;
+}
+
+export interface ModelProviderAdapter {
+  readonly protocol: ProviderProtocol;
+  invoke<T>(request: ModelInvocationRequest<T>): Promise<RawModelResult>;
+}
+
+export interface ModelGateway {
+  execute<T>(input: {
+    configuration: ModelConfiguration;
+    policy: NodeModelPolicy;
+    prompt: ModelPrompt;
+    validate(value: unknown): T;
+    runId: string;
+    nodeId: string;
+    profileId: string;
+    signal?: AbortSignal;
+  }): Promise<ModelExecutionResult<T>>;
+}
+
+export interface ModelProviderRegistry {
+  registerPreset(preset: ProviderPreset): void;
+  getPreset(providerId: ModelProviderId): ProviderPreset;
+  listPresets(): ProviderPreset[];
+  adapterFor(providerId: ModelProviderId): ModelProviderAdapter;
+}
+
+export interface ModelCapabilityRegistry {
+  registerModel(registration: ModelRegistration): void;
+  getModel(providerId: ModelProviderId, modelId: string): ModelRegistration;
+  recordProbe(result: CapabilityProbeResult): void;
+  requireEligible(input: {
+    providerId: ModelProviderId;
+    modelId: string;
+    endpoint: string;
+    requirements: Array<keyof ModelCapabilities>;
+    now: string;
+  }): CapabilityProbeResult;
+}
+
+export interface ModelCapabilityProbe {
+  probe(input: {
+    providerId: ModelProviderId;
+    modelId: string;
+    endpoint: string;
+    credential: string;
+    signal?: AbortSignal;
+  }): Promise<CapabilityProbeResult>;
+}
+
+export interface ModelConfigurationRepository {
+  get(scope: CredentialScope): Promise<ModelConfiguration | undefined>;
+  save(configuration: ModelConfiguration): Promise<ModelConfiguration>;
+  delete(scope: CredentialScope): Promise<void>;
+}
+
+export interface CredentialRepository {
+  save(record: CredentialRecord): Promise<CredentialRecord>;
+  get(scope: CredentialScope, credentialId: string): Promise<CredentialRecord | undefined>;
+  list(scope: CredentialScope): Promise<CredentialRecord[]>;
+  delete(scope: CredentialScope, credentialId: string, deletedAt: string): Promise<void>;
+  updateVerification(
+    scope: CredentialScope,
+    credentialId: string,
+    verificationStatus: CredentialVerificationStatus,
+    updatedAt: string,
+  ): Promise<void>;
+}
+
+export interface ModelUsageRepository {
+  reserve(input: {
+    scope: CredentialScope;
+    runId: string;
+    nodeId: string;
+    amountMicros: bigint;
+    runLimitMicros: bigint;
+    nodeLimitMicros: bigint;
+    warningThresholdBps: number;
+    now: string;
+  }): Promise<{ spentMicros: bigint; warning: boolean; stopped: boolean }>;
+  spent(scope: CredentialScope, runId: string): Promise<bigint>;
+}
+
+export interface SecretVault {
+  store(input: {
+    scope: CredentialScope;
+    providerId: ModelProviderId;
+    credentialId: string;
+    secret: string;
+    storageMode: CredentialStorageMode;
+    now: string;
+  }): Promise<SafeCredentialRecord>;
+  resolve(scope: CredentialScope, credentialId: string): Promise<string>;
+  delete(scope: CredentialScope, credentialId: string, now: string): Promise<void>;
+  list(scope: CredentialScope): Promise<SafeCredentialRecord[]>;
+  updateVerification(
+    scope: CredentialScope,
+    credentialId: string,
+    status: Extract<CredentialVerificationStatus, 'verified' | 'failed'>,
+    now: string,
+  ): Promise<void>;
+}
+
+export interface ModelEvaluationFixture {
+  id: string;
+  capability: AnamnesisModelCapability;
+  locale: 'es';
+  synthetic: boolean;
+  authorized: boolean;
+  explicitAction?: boolean;
+  dataRoutingWarningAccepted?: boolean;
+  prompt: ModelPrompt;
+  schema: JsonObject;
+  expectedEvidenceIds: string[];
+}
+
+export interface CapabilityEvaluationResult {
+  fixtureId: string;
+  capability: AnamnesisModelCapability;
+  providerId: ModelProviderId;
+  modelId: string;
+  formula: Record<string, string>;
+  metrics: {
+    questionRelevance?: number;
+    evidenceFidelity: number;
+    contradictionDetection?: number;
+    unsupportedAssertionRate: number;
+    schemaCompliance: number;
+    spanishWritingQuality: number;
+    consistency: number;
+    latencyMs: number;
+    retries: number;
+    totalTokens: number;
+    estimatedCostMicros?: string;
+    reportedCostMicros?: string;
+  };
+}
+
+export interface ModelEvaluationHarness {
+  evaluate(input: {
+    fixture: ModelEvaluationFixture;
+    configuration: ModelConfiguration;
+    policy: NodeModelPolicy;
+    runs: number;
+  }): Promise<CapabilityEvaluationResult>;
+}

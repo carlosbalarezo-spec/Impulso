@@ -10,14 +10,24 @@ npm.cmd run alpha:start
 
 Open `http://127.0.0.1:3101`. Stop safely with `npm.cmd run alpha:stop`; PostgreSQL data is preserved. See [the Alpha test guide](docs/alpha/alpha-0.1-identity-test-guide.md) for prerequisites, the complete human protocol, smoke testing, limitations, and the confirmation-gated reset command.
 
+P3-AI-001 adds an optional server-owned BYOK model gateway to that existing
+Alpha surface. Expand **Proveedor de modelo** to configure an exact provider,
+model, normalized reasoning level, storage mode, and run limit, then run the
+synthetic capability test. Deterministic demo behavior remains available; a
+failed real provider never silently falls back to it. See the
+[provider architecture](docs/ai/provider-architecture.md),
+[security model](docs/ai/byok-security-model.md), and
+[operations guide](docs/ai/provider-operations.md).
+
 IMPULSO is being refounded as a production-grade agentic platform whose primary
 architectural unit is a typed, stateful, observable execution graph. Agents are
 constrained workers assigned to graph nodes; the graph owns control flow, state,
 branching, retries, budgets, checkpoints, human review, recovery, auditability,
 provenance, and termination.
 
-The local repository is the source of truth. The current authorized phase is
-Phase 0 - Discovery and Architecture. Phase 1 has not begun.
+The local repository is the source of truth. Phases 1–3, P3-OG-001, Alpha 0.1
+Identity readiness, and P3-AI-001 are implemented in their dedicated history.
+Phase 4 has not begun and requires explicit user authorization.
 
 ## Phase 0 Status
 
@@ -110,6 +120,9 @@ Useful commands from the existing repository:
 npm.cmd run test
 npm.cmd run test:video
 npm.cmd run test:sources
+npm.cmd run test:model-gateway
+npm.cmd run lint:model-gateway
+npm.cmd run scan:model-gateway-sensitive-logs
 npx.cmd tsc --noEmit
 npm.cmd run lint
 npm.cmd run build
@@ -122,5 +135,6 @@ tests that require them fail before exercising assertions.
 
 ## Phase Gate
 
-Phase 0 completion does not authorize Phase 1. Phase 1 may begin only after the
-user explicitly authorizes it.
+P3-AI-001 does not authorize Phase 4, the circular Identity UI, editorial
+workflows, radial navigation, source discovery, scripts, video, publishing,
+analytics, or learning.

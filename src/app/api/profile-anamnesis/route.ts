@@ -144,7 +144,7 @@ function browserEnvironment(configuration: ReturnType<typeof readProfileAnamnesi
   return {
     label: configuration.alphaLocalDemo ? 'Alpha 0.1 local demo' : 'Development demo',
     persistence: configuration.persistence,
-    interviewEngine: 'deterministic' as const,
+    interviewEngine: 'deterministic_demo_or_byok' as const,
     serverOwnedActor: configuration.developmentDemoActor,
   };
 }

@@ -192,6 +192,7 @@ function validateNodeDefinitionShape(node: unknown, path: string, errors: string
   if (node.retryPolicy !== undefined) validateRetryPolicy(node.retryPolicy, `${path}.retryPolicy`, errors);
   if (node.timeoutPolicy !== undefined) validateTimeoutPolicy(node.timeoutPolicy, `${path}.timeoutPolicy`, errors);
   if (node.budgetPolicy !== undefined) validateBudgetPolicy(node.budgetPolicy, `${path}.budgetPolicy`, errors);
+  if (node.modelPolicy !== undefined) validateGraphModelPolicy(node.modelPolicy, `${path}.modelPolicy`, errors);
 
   if (node.failureBehavior !== undefined) {
     validateStringEnum(
@@ -205,6 +206,25 @@ function validateNodeDefinitionShape(node: unknown, path: string, errors: string
   if (node.join !== undefined) {
     validateJoinPolicy(node.join, `${path}.join`, errors);
   }
+}
+
+function validateGraphModelPolicy(value: unknown, path: string, errors: string[]): void {
+  if (!isJsonObject(value)) {
+    errors.push(`${path} must be an object`);
+    return;
+  }
+  validateStringArray(value.minimumCapabilities, `${path}.minimumCapabilities`, errors);
+  validateStringEnum(
+    value.minimumReasoningLevel,
+    ['economy', 'balanced', 'deep', 'maximum'],
+    `${path}.minimumReasoningLevel`,
+    errors,
+  );
+  if (typeof value.maximumCostMicros !== 'string' || !/^\d+$/.test(value.maximumCostMicros)) {
+    errors.push(`${path}.maximumCostMicros must be an integer-micros string`);
+  }
+  requireString(value, 'structuredOutputSchemaId', errors, path);
+  validateStringEnum(value.fallbackPolicy, ['disabled', 'explicit_only'], `${path}.fallbackPolicy`, errors);
 }
 
 function validateEdgeDefinitionShape(edge: unknown, path: string, errors: string[]): void {

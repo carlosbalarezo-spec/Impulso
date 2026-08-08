@@ -4,6 +4,12 @@ import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
 import { GraphKernelError, type ExecutionEvent, type GraphRunSnapshot } from '../lib/graph-kernel';
 import {
+  Aes256GcmCipher,
+  PostgresModelGatewayRepository,
+  ServerSecretVault,
+  disabledFallback,
+} from '../lib/model-gateway';
+import {
   createProfileAnamnesisGraphDefinition,
   createProfileAnamnesisServerRuntime,
   createActorResolver,
@@ -56,6 +62,7 @@ const configuration: ProfileAnamnesisConfiguration = {
   migrationMode: 'apply',
   developmentDemoActor: false,
   alphaLocalDemo: false,
+  deterministicModelDemo: true,
 };
 
 const passed: string[] = [];
@@ -64,6 +71,7 @@ async function main(): Promise<void> {
   await adminPool.query(`CREATE SCHEMA ${schemaName}`);
   try {
     await migrationTests();
+    await modelGatewayPersistenceTests();
     await lifecycleReconstructionTests();
     await concurrencyAndIsolationTests();
     await failureModeTests();
@@ -77,12 +85,114 @@ async function main(): Promise<void> {
   }
 }
 
+async function modelGatewayPersistenceTests(): Promise<void> {
+  const database = new NodePostgresProvider(new Pool({ connectionString: schemaDatabaseUrl, max: 2 }));
+  try {
+    const repository = new PostgresModelGatewayRepository(database);
+    const cipher = new Aes256GcmCipher({
+      current: { id: 'postgres-test-key', key: new Uint8Array(32).fill(17) },
+      previous: [],
+    });
+    const vault = new ServerSecretVault(repository, cipher);
+    const credentialId = 'postgres-encrypted-credential';
+    const secret = 'synthetic-postgres-secret-1234';
+    const stored = await vault.store({
+      scope: OWNER,
+      providerId: 'openai',
+      credentialId,
+      secret,
+      storageMode: 'encrypted',
+      now: '2026-08-08T10:00:00.000Z',
+    });
+    assert(!JSON.stringify(stored).includes(secret));
+    const row = await database.query<{ ciphertext: string | null; encryption_metadata: unknown }>(
+      `SELECT ciphertext, encryption_metadata FROM model_credentials
+       WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3`,
+      [OWNER.tenantId, OWNER.userId, credentialId],
+    );
+    assert(row.rows[0]?.ciphertext && row.rows[0].ciphertext !== secret);
+    assert(!JSON.stringify(row.rows[0]).includes(secret));
+    pass('BYOK ciphertext and authenticated-encryption metadata persist without plaintext');
+
+    const reconstructedVault = new ServerSecretVault(
+      new PostgresModelGatewayRepository(database),
+      new Aes256GcmCipher({
+        current: { id: 'postgres-test-key', key: new Uint8Array(32).fill(17) },
+        previous: [],
+      }),
+    );
+    assert.equal(await reconstructedVault.resolve(OWNER, credentialId), secret);
+    await expectKernelError(
+      () => reconstructedVault.resolve({ ...OWNER, userId: OTHER_USER.userId }, credentialId),
+      'CREDENTIAL_UNAVAILABLE',
+    );
+    pass('encrypted BYOK credential survives repository reconstruction and remains user scoped');
+
+    await repository.save({
+      tenantId: OWNER.tenantId,
+      userId: OWNER.userId,
+      providerId: 'openai',
+      credentialId,
+      modelId: 'synthetic-postgres-model',
+      reasoningLevel: 'deep',
+      perRunSpendingLimitMicros: BigInt(1_000),
+      warningThresholdBps: 8_000,
+      pricing: {
+        state: 'configured', currency: 'USD',
+        inputMicrosPerMillionTokens: BigInt(120),
+        outputMicrosPerMillionTokens: BigInt(340),
+        source: 'synthetic-test', effectiveAt: '2026-08-08T10:00:00.000Z',
+      },
+      enabled: true,
+      fallback: disabledFallback(),
+      createdAt: '2026-08-08T10:00:00.000Z',
+      updatedAt: '2026-08-08T10:00:00.000Z',
+    });
+    const reconstructedConfiguration = await new PostgresModelGatewayRepository(database).get(OWNER);
+    assert.equal(reconstructedConfiguration?.perRunSpendingLimitMicros, BigInt(1_000));
+    assert.equal(reconstructedConfiguration?.pricing.outputMicrosPerMillionTokens, BigInt(340));
+    assert.equal(reconstructedConfiguration?.fallback.enabled, false);
+    pass('provider selection, reasoning, pricing, budget, and fallback policy survive PostgreSQL reconstruction');
+
+    const warning = await repository.reserve({
+      scope: OWNER, runId: 'postgres-model-run', nodeId: 'postgres-model-node',
+      amountMicros: BigInt(800), runLimitMicros: BigInt(1_000), nodeLimitMicros: BigInt(1_000),
+      warningThresholdBps: 8_000, now: '2026-08-08T10:01:00.000Z',
+    });
+    assert.deepEqual(warning, { spentMicros: BigInt(800), warning: true, stopped: false });
+    const stopped = await repository.reserve({
+      scope: OWNER, runId: 'postgres-model-run', nodeId: 'postgres-model-node',
+      amountMicros: BigInt(250), runLimitMicros: BigInt(1_000), nodeLimitMicros: BigInt(1_000),
+      warningThresholdBps: 8_000, now: '2026-08-08T10:02:00.000Z',
+    });
+    assert.deepEqual(stopped, { spentMicros: BigInt(1_050), warning: true, stopped: true });
+    assert.equal(await new PostgresModelGatewayRepository(database).spent(OWNER, 'postgres-model-run'), BigInt(1_050));
+    pass('exact model micros, warning, hard stop, and incurred overrun persist transactionally');
+
+    await reconstructedVault.delete(OWNER, credentialId, '2026-08-08T10:03:00.000Z');
+    const deleted = await database.query<{ ciphertext: string | null; verification_status: string; configuration_count: string }>(
+      `SELECT c.ciphertext, c.verification_status,
+        (SELECT COUNT(*)::text FROM model_configurations mc
+         WHERE mc.tenant_id=c.tenant_id AND mc.user_id=c.user_id) AS configuration_count
+       FROM model_credentials c
+       WHERE c.tenant_id=$1 AND c.user_id=$2 AND c.credential_id=$3`,
+      [OWNER.tenantId, OWNER.userId, credentialId],
+    );
+    assert.equal(deleted.rows[0]?.ciphertext, null);
+    assert.equal(deleted.rows[0]?.verification_status, 'deleted');
+    assert.equal(deleted.rows[0]?.configuration_count, '0');
+    pass('credential deletion nulls PostgreSQL ciphertext and removes the associated configuration');
+  } finally {
+    await database.close();
+  }
+}
+
 async function migrationTests(): Promise<void> {
   const database = new NodePostgresProvider(new Pool({ connectionString: schemaDatabaseUrl, max: 2 }));
   try {
     const migrator = new ProfileAnamnesisPostgresMigrator(database);
     const clean = await migrator.migrate();
-    assert.equal(clean.applied.length, 3);
+    assert.equal(clean.applied.length, 4);
     pass('migration on a clean real PostgreSQL schema');
     const repeated = await migrator.migrate();
     assert.deepEqual(repeated.applied.map((record) => record.id), clean.applied.map((record) => record.id));

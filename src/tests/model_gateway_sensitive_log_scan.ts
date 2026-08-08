@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const serverFiles = [
+  'src/lib/model-gateway/adapters.ts',
+  'src/lib/model-gateway/anamnesis.ts',
+  'src/lib/model-gateway/configurationService.ts',
+  'src/lib/model-gateway/gateway.ts',
+  'src/lib/model-gateway/runtime.ts',
+  'src/lib/model-gateway/secrets.ts',
+  'src/app/api/model-settings/route.ts',
+];
+
+async function main(): Promise<void> {
+  for (const relative of serverFiles) {
+    const source = await readFile(path.join(process.cwd(), relative), 'utf8');
+    assert.doesNotMatch(source, /console\.(?:log|info|warn|error)\s*\(/, `${relative} must not log model or credential data`);
+    assert.doesNotMatch(source, /localStorage|sessionStorage|document\.cookie/, `${relative} must not use browser storage`);
+  }
+
+  const client = await readFile(path.join(process.cwd(), 'src/app/model-settings-panel.tsx'), 'utf8');
+  assert.match(client, /type="password"/);
+  assert.match(client, /autoComplete="new-password"/);
+  assert.match(client, /setApiKey\(''\)/);
+  assert.doesNotMatch(client, /localStorage|sessionStorage|document\.cookie|URLSearchParams/);
+
+  const handlers = await readFile(path.join(process.cwd(), 'src/lib/profile-anamnesis/handlers.ts'), 'utf8');
+  assert.doesNotMatch(handlers, /apiKey|credential|ciphertext|prompt\.untrustedData/);
+  assert.match(handlers, /provider: metadata\.provider/);
+  assert.match(handlers, /model: metadata\.model/);
+  assert.match(handlers, /reconciledCostMicros/);
+
+  const api = await readFile(path.join(process.cwd(), 'src/app/api/model-settings/route.ts'), 'utf8');
+  assert.match(api, /saveCredential/);
+  assert.doesNotMatch(api, /return NextResponse\.json\([^\n]*apiKey/);
+  assert.doesNotMatch(api, /`[^`]*\$\{body\./, 'request-body values must not be reflected into model-settings errors');
+
+  console.log('[PASS] model gateway sensitive scan: browser storage, server logs, graph events, and API responses exclude raw credentials');
+}
+
+void main();

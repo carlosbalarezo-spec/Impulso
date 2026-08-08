@@ -43,7 +43,8 @@ const configuration: ProfileAnamnesisConfiguration = {
   databaseStatementTimeoutMs: 15_000,
   migrationMode: 'validate',
   developmentDemoActor: true,
-  alphaLocalDemo: true,
+      alphaLocalDemo: true,
+      deterministicModelDemo: true,
 };
 
 async function main(): Promise<void> {
