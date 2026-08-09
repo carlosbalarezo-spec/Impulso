@@ -8,7 +8,11 @@ import {
   PostgresModelGatewayRepository,
   ServerSecretVault,
   disabledFallback,
+  parseOpenRouterModelCatalog,
+  parseOpenRouterEndpointMetadata,
   pricingApprovalFingerprint,
+  selectRequestShapeCandidate,
+  SYNTHETIC_ANAMNESIS_REQUEST_SHAPE,
 } from '../lib/model-gateway';
 import {
   createProfileAnamnesisGraphDefinition,
@@ -288,6 +292,57 @@ async function modelGatewayPersistenceTests(): Promise<void> {
     assert.equal(await new PostgresModelGatewayRepository(database).spent(OWNER, 'postgres-model-run'), BigInt(1_050));
     pass('exact model micros, warning, hard stop, and incurred overrun persist transactionally');
 
+    const catalog = parseOpenRouterModelCatalog({ data: [{
+      id: 'vendor/postgres-zero', canonical_slug: 'vendor/postgres-zero', context_length: 32_768,
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+      supported_parameters: ['max_tokens', 'response_format', 'reasoning'],
+      pricing: {
+        prompt: '0', completion: '0', request: '0', internal_reasoning: '0',
+        input_cache_read: '0', input_cache_write: '0',
+      },
+      top_provider: { max_completion_tokens: 8_192 },
+    }] }, { fetchedAt: new Date('2026-08-08T10:02:30.000Z') });
+    await repository.saveCatalogSnapshot(OWNER, catalog);
+    const reconstructedCatalog = await new PostgresModelGatewayRepository(database).getCatalogSnapshot(OWNER, 'openrouter');
+    assert.equal(reconstructedCatalog?.records[0]?.modelId, 'vendor/postgres-zero');
+    assert.equal(reconstructedCatalog?.records[0]?.pricing.status, 'VERIFIED_ZERO_COST');
+    assert.equal(await repository.getCatalogSnapshot(OTHER_TENANT, 'openrouter'), undefined);
+    pass('normalized catalog evidence survives PostgreSQL reconstruction and remains scope-isolated');
+
+    const selection = selectRequestShapeCandidate({
+      snapshot: catalog,
+      now: '2026-08-08T10:02:31.000Z',
+      excludedModelIds: [],
+    });
+    const routeObservation = parseOpenRouterEndpointMetadata({
+      data: {
+        id: selection.selected.modelId,
+        endpoints: [{
+          provider_name: 'synthetic-private-route', model_id: selection.selected.modelId,
+          name: 'synthetic-route', status: 0, context_length: 32_768, max_completion_tokens: 8_192,
+          supported_parameters: ['max_tokens', 'response_format', 'reasoning'],
+          supports_implicit_caching: false,
+          data_collection: 'deny',
+          pricing: { prompt: '0', completion: '0', request: '0' },
+        }],
+      },
+    }, {
+      scope: OWNER,
+      selection,
+      requestShape: SYNTHETIC_ANAMNESIS_REQUEST_SHAPE,
+      observedAt: '2026-08-08T10:02:31.000Z',
+    });
+    await repository.saveRouteObservation(routeObservation);
+    const routeLookup = {
+      tenantId: OWNER.tenantId, userId: OWNER.userId, providerId: 'openrouter' as const,
+      modelId: selection.selected.modelId, requestShapeId: SYNTHETIC_ANAMNESIS_REQUEST_SHAPE.id,
+    };
+    const reconstructedRoute = await new PostgresModelGatewayRepository(database).getLatestRouteObservation(routeLookup);
+    assert.equal(reconstructedRoute?.routeValidationCandidateCount, 1);
+    assert.equal(await repository.getLatestRouteObservation({ ...routeLookup, tenantId: OTHER_TENANT.tenantId }), undefined);
+    assert.equal(await repository.getLatestRouteObservation({ ...routeLookup, modelId: 'vendor/other-model' }), undefined);
+    pass('request-shape route evidence survives PostgreSQL reconstruction and remains tenant/model isolated');
+
     await reconstructedVault.delete(OWNER, credentialId, '2026-08-08T10:03:00.000Z');
     const deleted = await database.query<{ ciphertext: string | null; verification_status: string; configuration_count: string }>(
       `SELECT c.ciphertext, c.verification_status,
@@ -311,7 +366,7 @@ async function migrationTests(): Promise<void> {
   try {
     const migrator = new ProfileAnamnesisPostgresMigrator(database);
     const clean = await migrator.migrate();
-    assert.equal(clean.applied.length, 7);
+    assert.equal(clean.applied.length, 9);
     pass('migration on a clean real PostgreSQL schema');
     const repeated = await migrator.migrate();
     assert.deepEqual(repeated.applied.map((record) => record.id), clean.applied.map((record) => record.id));

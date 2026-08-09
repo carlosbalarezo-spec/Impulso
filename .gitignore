@@ -50,6 +50,13 @@ data/video-projects.json
 # local video artifacts and render scratch space
 /storage/
 /.video-tmp/
+/data/media/
+
+# protected local-only artifacts preserved outside version control
+/Candy.txt
+/lanzar_impulso.bat
+/public/impulso_icon.ico
+/public/impulso_icon.png
 
 # allow safe env template
 !.env.example

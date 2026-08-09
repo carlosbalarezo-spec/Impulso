@@ -1,5 +1,17 @@
 import { GraphKernelError, cloneJson, isJsonObject } from '../graph-kernel';
 import type { PostgresTransactionProvider } from '../profile-anamnesis/postgresDocumentStore';
+import {
+  catalogSnapshotFromJson,
+  cloneCatalogSnapshot,
+  type ModelCatalogRepository,
+  type OpenRouterCatalogSnapshot,
+} from './catalog';
+import {
+  cloneRouteObservation,
+  routeObservationFromJson,
+  type RequestShapeEndpointObservation,
+  type RequestShapeRouteObservationRepository,
+} from './requestShapePricing';
 import type {
   CapabilityProbeResult,
   CredentialRecord,
@@ -20,12 +32,16 @@ export class InMemoryModelGatewayRepository implements
   CredentialRepository,
   ModelConfigurationRepository,
   ModelUsageRepository,
-  ModelExecutionAuditRepository {
+  ModelExecutionAuditRepository,
+  ModelCatalogRepository,
+  RequestShapeRouteObservationRepository {
   private readonly credentials = new Map<string, CredentialRecord>();
   private readonly configurations = new Map<string, ModelConfiguration>();
   private readonly runUsage = new Map<string, bigint>();
   private readonly nodeUsage = new Map<string, bigint>();
   private readonly audits = new Map<string, ModelExecutionAuditRecord>();
+  private readonly catalogs = new Map<string, OpenRouterCatalogSnapshot>();
+  private readonly routeObservations = new Map<string, RequestShapeEndpointObservation>();
 
   async save(value: CredentialRecord | ModelConfiguration): Promise<CredentialRecord & ModelConfiguration> {
     if ('id' in value) {
@@ -128,6 +144,34 @@ export class InMemoryModelGatewayRepository implements
       .sort((left, right) => left.requestStartedAt.localeCompare(right.requestStartedAt) || left.id.localeCompare(right.id))
       .slice(-(input.limit ?? 500))
       .map(cloneAudit);
+  }
+
+  async saveCatalogSnapshot(scope: CredentialScope, snapshot: OpenRouterCatalogSnapshot): Promise<void> {
+    this.catalogs.set(`${scopeKey(scope)}:${snapshot.providerId}`, cloneCatalogSnapshot(snapshot));
+  }
+
+  async getCatalogSnapshot(
+    scope: CredentialScope,
+    providerId: 'openrouter',
+  ): Promise<OpenRouterCatalogSnapshot | undefined> {
+    const value = this.catalogs.get(`${scopeKey(scope)}:${providerId}`);
+    return value ? cloneCatalogSnapshot(value) : undefined;
+  }
+
+  async saveRouteObservation(observation: RequestShapeEndpointObservation): Promise<void> {
+    this.routeObservations.set(
+      routeObservationKey(observation, observation.requestedModelId, observation.requestShape.id),
+      cloneRouteObservation(observation),
+    );
+  }
+
+  async getLatestRouteObservation(input: CredentialScope & {
+    providerId: 'openrouter';
+    modelId: string;
+    requestShapeId: RequestShapeEndpointObservation['requestShape']['id'];
+  }): Promise<RequestShapeEndpointObservation | undefined> {
+    const value = this.routeObservations.get(routeObservationKey(input, input.modelId, input.requestShapeId));
+    return value ? cloneRouteObservation(value) : undefined;
   }
 }
 
@@ -235,11 +279,21 @@ interface ModelExecutionAuditRow {
   truncated: boolean;
 }
 
+interface ModelCatalogSnapshotRow {
+  catalog_json: unknown;
+}
+
+interface ModelRouteObservationRow {
+  observation_json: unknown;
+}
+
 export class PostgresModelGatewayRepository implements
   CredentialRepository,
   ModelConfigurationRepository,
   ModelUsageRepository,
-  ModelExecutionAuditRepository {
+  ModelExecutionAuditRepository,
+  ModelCatalogRepository,
+  RequestShapeRouteObservationRepository {
   constructor(private readonly database: PostgresTransactionProvider) {}
 
   async save(value: CredentialRecord | ModelConfiguration): Promise<CredentialRecord & ModelConfiguration> {
@@ -427,6 +481,62 @@ export class PostgresModelGatewayRepository implements
       [input.scope.tenantId, input.scope.userId, input.graphRunId ?? null, input.profileId ?? null, input.nodeId ?? null, limit],
     );
     return result.rows.map(auditFromRow);
+  }
+
+  async saveCatalogSnapshot(scope: CredentialScope, snapshot: OpenRouterCatalogSnapshot): Promise<void> {
+    await this.database.query(
+      `INSERT INTO model_catalog_snapshots (
+        tenant_id,user_id,provider_id,source,fetched_at,expires_at,http_status,catalog_json,updated_at
+      ) VALUES ($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7,$8::jsonb,$9::timestamptz)
+      ON CONFLICT (tenant_id,user_id,provider_id) DO UPDATE SET
+        source=EXCLUDED.source,fetched_at=EXCLUDED.fetched_at,expires_at=EXCLUDED.expires_at,
+        http_status=EXCLUDED.http_status,catalog_json=EXCLUDED.catalog_json,updated_at=EXCLUDED.updated_at`,
+      [
+        scope.tenantId, scope.userId, snapshot.providerId, snapshot.source, snapshot.fetchedAt,
+        snapshot.expiresAt, snapshot.httpStatus, JSON.stringify(snapshot), snapshot.fetchedAt,
+      ],
+    );
+  }
+
+  async getCatalogSnapshot(
+    scope: CredentialScope,
+    providerId: 'openrouter',
+  ): Promise<OpenRouterCatalogSnapshot | undefined> {
+    const result = await this.database.query<ModelCatalogSnapshotRow>(
+      `SELECT catalog_json FROM model_catalog_snapshots
+       WHERE tenant_id=$1 AND user_id=$2 AND provider_id=$3`,
+      [scope.tenantId, scope.userId, providerId],
+    );
+    return result.rows[0] ? catalogSnapshotFromJson(result.rows[0].catalog_json) : undefined;
+  }
+
+  async saveRouteObservation(observation: RequestShapeEndpointObservation): Promise<void> {
+    const safeObservation = cloneRouteObservation(observation);
+    await this.database.query(
+      `INSERT INTO model_route_metadata_observations (
+        tenant_id,user_id,provider_id,model_id,request_shape_id,observed_at,source,observation_json,created_at
+      ) VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7,$8::jsonb,$6::timestamptz)
+      ON CONFLICT (tenant_id,user_id,provider_id,model_id,request_shape_id,observed_at) DO UPDATE SET
+        source=EXCLUDED.source,observation_json=EXCLUDED.observation_json`,
+      [
+        observation.tenantId, observation.userId, observation.providerId, observation.requestedModelId,
+        observation.requestShape.id, observation.observedAt, observation.source, JSON.stringify(safeObservation),
+      ],
+    );
+  }
+
+  async getLatestRouteObservation(input: CredentialScope & {
+    providerId: 'openrouter';
+    modelId: string;
+    requestShapeId: RequestShapeEndpointObservation['requestShape']['id'];
+  }): Promise<RequestShapeEndpointObservation | undefined> {
+    const result = await this.database.query<ModelRouteObservationRow>(
+      `SELECT observation_json FROM model_route_metadata_observations
+       WHERE tenant_id=$1 AND user_id=$2 AND provider_id=$3 AND model_id=$4 AND request_shape_id=$5
+       ORDER BY observed_at DESC LIMIT 1`,
+      [input.tenantId, input.userId, input.providerId, input.modelId, input.requestShapeId],
+    );
+    return result.rows[0] ? routeObservationFromJson(result.rows[0].observation_json) : undefined;
   }
 
   private async saveCredential(value: CredentialRecord): Promise<CredentialRecord> {
@@ -771,6 +881,14 @@ function optionalMicros(value: unknown): bigint | undefined {
 
 function scopeKey(scope: CredentialScope): string {
   return `${scope.tenantId}:${scope.userId}`;
+}
+
+function routeObservationKey(
+  scope: CredentialScope,
+  modelId: string,
+  requestShapeId: RequestShapeEndpointObservation['requestShape']['id'],
+): string {
+  return `${scopeKey(scope)}:openrouter:${modelId}:${requestShapeId}`;
 }
 
 function credentialKey(scope: CredentialScope, credentialId: string): string {

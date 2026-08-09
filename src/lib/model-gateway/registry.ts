@@ -61,7 +61,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'openrouter', label: 'OpenRouter', credentialOwner: 'OpenRouter', protocol: 'openai-compatible', compatibility: 'requires_probe',
     baseUrl: 'https://openrouter.ai/api/v1', apiPath: '/chat/completions', authentication: 'bearer',
     documentationUrl: 'https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion',
-    defaultModels: ['microsoft/mai-ds-r1:free'],
+    defaultModels: [],
     capabilities: {
       ...CONSERVATIVE_COMPATIBLE_CAPABILITIES,
       reasoningControls: true,
@@ -72,7 +72,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     parameters: { reasoning: 'reasoning.effort', maxOutputTokens: 'max_completion_tokens' },
     notes: [
       'Credential owner is OpenRouter, not the model author.',
-      'The :free suffix is only a candidate label; runtime pricing metadata is authoritative.',
+      'Catalog pricing metadata, never a model suffix or hardcoded slug, is authoritative.',
       'Requests disable model/provider fallback, require requested parameters, and deny data collection.',
     ],
   }),

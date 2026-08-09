@@ -1,5 +1,6 @@
 export * from './adapters';
 export * from './anamnesis';
+export * from './catalog';
 export * from './configurationService';
 export * from './contextSelection';
 export * from './defaultPolicy';
@@ -10,6 +11,7 @@ export * from './openRouter';
 export * from './persistence';
 export * from './policies';
 export * from './registry';
+export * from './requestShapePricing';
 export * from './runtime';
 export * from './secrets';
 export * from './types';

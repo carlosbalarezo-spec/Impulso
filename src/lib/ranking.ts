@@ -191,7 +191,7 @@ export function calculateRanking(
         });
         penaltySum += 15;
       }
-    } catch (e) {
+    } catch {
       // Ignorar errores de parseo
     }
   }

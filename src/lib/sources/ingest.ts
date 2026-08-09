@@ -79,7 +79,7 @@ export async function ingestAllFeeds(): Promise<{ success: boolean; logs: Ingest
               dateStr = parsedDate.toISOString().split('T')[0];
               sourcePubAt = parsedDate.toISOString();
             }
-          } catch (e) {
+          } catch {
             // Invalid date format
           }
         }
@@ -88,7 +88,6 @@ export async function ingestAllFeeds(): Promise<{ success: boolean; logs: Ingest
         const verificationStatus = dateStr ? "source_verified" : "needs_review";
 
         // Define default criteria values based on source trust tier
-        const baseScore = source.trustTier === 'high' ? 85 : source.trustTier === 'medium' ? 75 : 60;
         const criteria = {
           sportMentalHealth: 50, // Default baseline, editor will refine
           publicInterest: 70,
@@ -200,7 +199,7 @@ export async function ingestAllFeeds(): Promise<{ success: boolean; logs: Ingest
         runId
       });
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       logs.push({
         timestamp: new Date().toISOString(),
         sourceId: source.id,
@@ -209,7 +208,7 @@ export async function ingestAllFeeds(): Promise<{ success: boolean; logs: Ingest
         itemsFound: 0,
         itemsSaved: 0,
         duplicatesOmitted: 0,
-        errorMessage: error.message,
+        errorMessage: error instanceof Error ? error.message : 'Unknown ingestion failure',
         durationMs: Date.now() - start,
         runId
       });

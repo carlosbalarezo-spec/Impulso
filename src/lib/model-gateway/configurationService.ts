@@ -2,7 +2,6 @@ import { GraphKernelError } from '../graph-kernel';
 import { paidExecutionApprovalMatches, pricingApprovalFingerprint } from './defaultPolicy';
 import {
   effectivePricingVerificationStatus,
-  OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
   OpenRouterModelMetadataVerifier,
 } from './openRouter';
 import { resolveProviderEndpoint } from './registry';
@@ -74,8 +73,20 @@ export class ModelConfigurationService {
     validateMicros(input.perRunSpendingLimitMicros);
     const credentials = await this.vault.list(input.scope);
     const credential = credentials.find((value) => value.id === input.credentialId);
-    if (!credential || credential.providerId !== input.providerId || credential.verificationStatus === 'deleted') {
-      throw new GraphKernelError('CREDENTIAL_PROVIDER_MISMATCH', 'Selected credential is unavailable for this provider');
+    if (!credential || credential.verificationStatus === 'deleted') {
+      throw new GraphKernelError('CREDENTIAL_UNAVAILABLE', 'Selected credential is unavailable for this tenant and user');
+    }
+    if (credential.providerId !== input.providerId) {
+      throw new GraphKernelError('CREDENTIAL_PROVIDER_MISMATCH', 'Selected credential belongs to another provider');
+    }
+    if (credential.storageMode === 'session' && !credential.available) {
+      throw new GraphKernelError(
+        'SESSION_CREDENTIAL_EXPIRED',
+        'Session-only credential is no longer available and must be entered again',
+      );
+    }
+    if (!credential.available) {
+      throw new GraphKernelError('CREDENTIAL_UNAVAILABLE', 'Selected credential is unavailable for this tenant and user');
     }
     const existing = await this.configurations.get(input.scope);
     const fallback = input.fallback ?? disabledFallback();
@@ -170,14 +181,6 @@ export class ModelConfigurationService {
         configuration.modelId,
         this.now(),
       );
-      if (configuration.modelId === OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL && pricingStatus !== 'VERIFIED_ZERO_COST') {
-        throw new GraphKernelError(
-          'DEFAULT_ZERO_COST_MODEL_UNAVAILABLE',
-          'Modelo gratuito predeterminado no disponible actualmente.',
-          false,
-          { pricingStatus },
-        );
-      }
       if (pricingStatus !== 'VERIFIED_ZERO_COST' && !paidExecutionApprovalMatches({
         configuration,
         providerId: configuration.providerId,
@@ -211,6 +214,34 @@ export class ModelConfigurationService {
       updatedAt: now,
     });
     return { configuration: safeConfiguration(updated), probe: result };
+  }
+
+  async inspectOpenRouterLiteralMetadata(scope: CredentialScope, modelId: string) {
+    const configuration = await this.requireConfiguration(scope);
+    if (configuration.providerId !== 'openrouter') {
+      throw new GraphKernelError(
+        'OPENROUTER_LITERAL_METADATA_TARGET_MISMATCH',
+        'The literal metadata experiment requires the configured OpenRouter credential',
+      );
+    }
+    validateIdentifier(modelId, 'modelId');
+    if (!this.openRouterMetadata) {
+      throw new GraphKernelError('MODEL_PRICING_METADATA_UNAVAILABLE', 'OpenRouter pricing verifier is unavailable');
+    }
+    const preset = this.providers.getPreset(configuration.providerId);
+    const endpoint = resolveProviderEndpoint(preset, configuration.endpoint);
+    if (endpoint !== preset.baseUrl) {
+      throw new GraphKernelError(
+        'OPENROUTER_LITERAL_METADATA_ENDPOINT_MISMATCH',
+        'The literal metadata experiment requires the official OpenRouter endpoint',
+      );
+    }
+    const credential = await this.vault.resolve(scope, configuration.credentialId);
+    return this.openRouterMetadata.inspectLiteral({
+      endpoint,
+      modelId,
+      credential,
+    });
   }
 
   async get(scope: CredentialScope): Promise<SafeModelConfiguration | undefined> {

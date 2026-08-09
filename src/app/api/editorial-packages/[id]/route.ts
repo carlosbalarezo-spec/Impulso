@@ -14,8 +14,8 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Package not found' }, { status: 404 });
     }
     return NextResponse.json({ success: true, package: pkg });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Editorial package request failed' }, { status: 500 });
   }
 }
 
@@ -101,7 +101,7 @@ export async function PATCH(
     updateEditorialPackage(pkg);
 
     return NextResponse.json({ success: true, package: pkg });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Editorial package request failed' }, { status: 500 });
   }
 }

@@ -72,6 +72,20 @@ const zeroCostPolicyMigrationPath = path.join(
   'profile-anamnesis',
   '0007_p3_ai_002a_zero_cost_policy.sql',
 );
+const dynamicCatalogMigrationPath = path.join(
+  process.cwd(),
+  'db',
+  'migrations',
+  'profile-anamnesis',
+  '0008_p3_ai_002a_dynamic_model_catalog.sql',
+);
+const requestShapeRoutesMigrationPath = path.join(
+  process.cwd(),
+  'db',
+  'migrations',
+  'profile-anamnesis',
+  '0009_p3_ai_002a_request_shape_routes.sql',
+);
 const sql = fs.readFileSync(migrationPath, 'utf8');
 const adapter = fs.readFileSync(adapterPath, 'utf8');
 const operationalSql = fs.readFileSync(operationalMigrationPath, 'utf8');
@@ -82,6 +96,8 @@ const modelGatewaySql = fs.readFileSync(modelGatewayMigrationPath, 'utf8');
 const liveValidationSql = fs.readFileSync(liveValidationMigrationPath, 'utf8');
 const providerDiagnosticsSql = fs.readFileSync(providerDiagnosticsMigrationPath, 'utf8');
 const zeroCostPolicySql = fs.readFileSync(zeroCostPolicyMigrationPath, 'utf8');
+const dynamicCatalogSql = fs.readFileSync(dynamicCatalogMigrationPath, 'utf8');
+const requestShapeRoutesSql = fs.readFileSync(requestShapeRoutesMigrationPath, 'utf8');
 
 assert.match(sql, /CREATE TABLE profile_anamnesis_documents \(/);
 assert.match(sql, /tenant_id text PRIMARY KEY/);
@@ -135,5 +151,15 @@ assert.match(zeroCostPolicySql, /paid_execution_approval_json jsonb/);
 assert.match(zeroCostPolicySql, /upstream_provider text/);
 assert.match(zeroCostPolicySql, /routing_metadata_json jsonb/);
 assert.doesNotMatch(zeroCostPolicySql, /prompt_text|response_text|credential_id|api_key|authorization_header/i);
+assert.match(dynamicCatalogSql, /CREATE TABLE model_catalog_snapshots \(/);
+assert.match(dynamicCatalogSql, /PRIMARY KEY \(tenant_id, user_id, provider_id\)/);
+assert.match(dynamicCatalogSql, /expires_at timestamptz NOT NULL/);
+assert.match(dynamicCatalogSql, /catalog_json jsonb NOT NULL/);
+assert.doesNotMatch(dynamicCatalogSql, /prompt_text|response_text|credential_id|api_key|authorization_header/i);
+assert.match(requestShapeRoutesSql, /CREATE TABLE model_route_metadata_observations [(]/);
+assert.match(requestShapeRoutesSql, /request_shape_id text NOT NULL/);
+assert.match(requestShapeRoutesSql, /observation_json jsonb NOT NULL/);
+assert.match(requestShapeRoutesSql, /PRIMARY KEY \(tenant_id, user_id, provider_id, model_id, request_shape_id, observed_at\)/);
+assert.doesNotMatch(requestShapeRoutesSql, /prompt_text|response_text|credential_id|api_key|authorization_header/i);
 
 console.log('[PASS] migration validation: Phase 3 aggregate, operational stores, BYOK persistence, and safe P3-AI-002 live audit persistence are explicit');

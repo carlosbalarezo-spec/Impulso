@@ -44,7 +44,12 @@ abstract class HttpModelAdapter implements ModelProviderAdapter {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      if (!response.ok) throw providerHttpError(response.status);
+      if (!response.ok) {
+        const diagnostics = request.providerId === 'openrouter'
+          ? await safeOpenRouterNonSuccessDiagnostics(response, request)
+          : {};
+        throw providerHttpError(response.status, diagnostics);
+      }
       const value = await response.json() as unknown;
       if (!isJsonObject(value)) {
         const providerContentType = response.headers.get('content-type') ?? undefined;
@@ -62,8 +67,10 @@ abstract class HttpModelAdapter implements ModelProviderAdapter {
       };
     } catch (error) {
       if (error instanceof GraphKernelError) throw error;
-      if (controller.signal.aborted) throw modelError('timeout', 'Model request timed out', true);
-      throw modelError('provider', 'Model provider request failed safely', true);
+      if (controller.signal.aborted) {
+        throw modelError('timeout', 'Model request timed out', true, { providerCallMade: true });
+      }
+      throw modelError('provider', 'Model provider request failed safely', true, { providerCallMade: true });
     } finally {
       clearTimeout(timeout);
       request.signal?.removeEventListener('abort', abort);
@@ -227,29 +234,7 @@ export class OpenAICompatibleAdapter extends HttpModelAdapter {
 
   async invoke<T>(request: ModelInvocationRequest<T>): Promise<RawModelResult> {
     const openRouter = request.providerId === 'openrouter';
-    const body: JsonObject = {
-      model: request.modelId,
-      messages: [
-        { role: 'system', content: request.prompt.system },
-        { role: 'user', content: untrustedEnvelope(request.prompt.untrustedData) },
-      ],
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: schemaName(request.policy.schemaId),
-          strict: true,
-          schema: request.policy.schema,
-        },
-      },
-      stream: false,
-    };
-    if (openRouter) {
-      body.max_completion_tokens = request.policy.maximumOutputTokens;
-      body.provider = { ...OPENROUTER_REQUEST_POLICY };
-    } else {
-      body.max_tokens = request.policy.maximumOutputTokens;
-    }
-    if (Object.keys(request.reasoningParameters).length > 0) body.reasoning = request.reasoningParameters;
+    const body = buildOpenAICompatibleRequestBody(request);
     const envelope = await this.post(request, `${request.endpoint}/chat/completions`, {
       authorization: `Bearer ${request.credential}`,
       ...(openRouter ? { 'X-OpenRouter-Metadata': 'enabled' } : {}),
@@ -261,7 +246,17 @@ export class OpenAICompatibleAdapter extends HttpModelAdapter {
     const text = message ? stringValue(message.content) : undefined;
     if (!text) throw modelError('malformed_output', 'Compatible response did not contain structured text');
     const finishReason = first ? stringValue(first.finish_reason) : undefined;
-    const routing = openRouter ? safeOpenRouterRoutingMetadata(response) : {};
+    const openRouterRouting = openRouter ? safeOpenRouterRoutingMetadata(response) : {};
+    const nativeFinishReason = openRouter && first ? stringValue(first.native_finish_reason) : undefined;
+    const routing = nativeFinishReason
+      ? {
+          ...openRouterRouting,
+          routingMetadata: {
+            ...openRouterRouting.routingMetadata,
+            native_finish_reason: nativeFinishReason,
+          },
+        }
+      : openRouterRouting;
     const compatibleUsage = openAiUsage(response.usage);
     const reportedUsage = openRouter ? openRouterUsage(response.usage) : {};
     return {
@@ -287,6 +282,67 @@ export class OpenAICompatibleAdapter extends HttpModelAdapter {
   }
 }
 
+export function buildOpenAICompatibleRequestBody<T>(request: ModelInvocationRequest<T>): JsonObject {
+  const openRouter = request.providerId === 'openrouter';
+  const body: JsonObject = {
+      model: request.modelId,
+      messages: [
+        { role: 'system', content: request.prompt.system },
+        { role: 'user', content: untrustedEnvelope(request.prompt.untrustedData) },
+      ],
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: schemaName(request.policy.schemaId),
+          strict: true,
+          schema: request.policy.schema,
+        },
+      },
+      stream: false,
+  };
+  if (openRouter) {
+    assertSyntheticOpenRouterDiagnosticCompatibility(request);
+    if (request.openRouterDiagnosticCompatibility?.outputTokenField === 'max_tokens') {
+      body.max_tokens = request.policy.maximumOutputTokens;
+    } else {
+      body.max_completion_tokens = request.policy.maximumOutputTokens;
+    }
+    const routing: JsonObject = request.openRouterRouting
+      ? {
+          ...request.openRouterRouting,
+          only: [...request.openRouterRouting.only],
+          max_price: { ...request.openRouterRouting.max_price },
+        }
+      : { ...OPENROUTER_REQUEST_POLICY };
+    if (request.openRouterDiagnosticCompatibility?.omitZdr === true) delete routing.zdr;
+    body.provider = routing;
+  } else {
+    body.max_tokens = request.policy.maximumOutputTokens;
+  }
+  if (Object.keys(request.reasoningParameters).length > 0) body.reasoning = { ...request.reasoningParameters };
+  return body;
+}
+
+function assertSyntheticOpenRouterDiagnosticCompatibility<T>(request: ModelInvocationRequest<T>): void {
+  const compatibility = request.openRouterDiagnosticCompatibility;
+  if (!compatibility?.omitZdr) return;
+  const data = request.prompt.untrustedData;
+  const controlledSyntheticFixture = request.runId === 'p3-ai-002a-pinned-zero-cost-probe' &&
+    request.nodeId === 'p3-ai-002a-capability-probe' &&
+    request.profileId === 'synthetic-no-profile-data' &&
+    isJsonObject(data) && data.syntheticProbe === true && data.privateProfileData === false &&
+    request.prompt.contextSelection?.excludesOtherProfiles === true &&
+    request.prompt.contextSelection?.excludesSecrets === true;
+  if (!controlledSyntheticFixture) {
+    throw modelError(
+      'security',
+      'OpenRouter ZDR may be omitted only for the exact controlled synthetic capability fixture',
+      false,
+      { providerCallMade: false },
+    );
+  }
+}
+
 export function createDefaultModelAdapters(http: ModelHttpClient = fetch): ModelProviderAdapter[] {
   return [
     new OpenAIResponsesAdapter(http),
@@ -296,18 +352,170 @@ export function createDefaultModelAdapters(http: ModelHttpClient = fetch): Model
   ];
 }
 
-function providerHttpError(status: number): GraphKernelError {
-  const details = { httpStatus: status, providerCallMade: true };
-  if (status === 401 || status === 403) return modelError('authentication', 'Model provider authentication failed', false, details);
-  if (status === 408 || status === 504) return modelError('timeout', 'Model provider timed out', true, details);
-  if (status === 429) return modelError('rate_limit', 'Model provider rate limit reached', true, details);
+function providerHttpError(status: number, diagnostics: JsonObject = {}): GraphKernelError {
+  const details = { httpStatus: status, providerCallMade: true, ...diagnostics };
+  const providerMessage = typeof diagnostics.providerError === 'object' && diagnostics.providerError !== null &&
+    !Array.isArray(diagnostics.providerError) && typeof diagnostics.providerError.message === 'string'
+    ? diagnostics.providerError.message : undefined;
+  if (status === 401 || status === 403) return modelError('authentication', providerMessage ?? 'Model provider authentication failed', false, details);
+  if (status === 408 || status === 504) return modelError('timeout', providerMessage ?? 'Model provider timed out', true, details);
+  if (status === 429) return modelError('rate_limit', providerMessage ?? 'Model provider rate limit reached', true, details);
   if (status === 400 || status === 422) {
-    return modelError('unsupported_parameter', 'Model provider rejected the validated request parameters', false, {
+    return modelError('unsupported_parameter', providerMessage ?? 'Model provider rejected the validated request parameters', false, {
       ...details,
       structuredOutputFailureClass: 'other',
     });
   }
-  return modelError('provider', `Model provider returned HTTP ${status}`, status >= 500, details);
+  return modelError('provider', providerMessage ?? `Model provider returned HTTP ${status}`, status >= 500, details);
+}
+
+async function safeOpenRouterNonSuccessDiagnostics(
+  response: Response,
+  request: ModelInvocationRequest<unknown>,
+): Promise<JsonObject> {
+  const diagnostic: JsonObject = {};
+  const contentType = response.headers.get('content-type');
+  if (contentType) diagnostic.providerContentType = sanitizeScalar(contentType, 128);
+  const generationId = safeGenerationId(response.headers.get('x-generation-id'));
+  if (generationId) diagnostic.generationId = generationId;
+  let value: unknown;
+  try {
+    value = await response.json() as unknown;
+  } catch {
+    return diagnostic;
+  }
+  if (!isJsonObject(value)) return diagnostic;
+  if (isJsonObject(value.error)) {
+    const error: JsonObject = {};
+    const code = safeCode(value.error.code);
+    const message = safeErrorMessage(value.error.message, request);
+    const metadata = isJsonObject(value.error.metadata) ? value.error.metadata : {};
+    const errorType = safeIdentifier(metadata.error_type);
+    const providerCode = safeCode(metadata.provider_code);
+    const providerName = safeIdentifier(metadata.provider_name) ?? safeIdentifier(metadata.provider);
+    if (code !== undefined) error.code = code;
+    if (message) error.message = message;
+    if (errorType) error.error_type = errorType;
+    if (providerCode !== undefined) error.provider_code = providerCode;
+    if (providerName) error.provider_name = providerName;
+    if (Object.keys(error).length > 0) diagnostic.providerError = error;
+  }
+  if (isJsonObject(value.openrouter_metadata)) {
+    const metadata = safeOpenRouterMetadata(value.openrouter_metadata, request);
+    if (Object.keys(metadata).length > 0) diagnostic.openRouterMetadata = metadata;
+  }
+  return diagnostic;
+}
+
+function safeOpenRouterMetadata(value: JsonObject, request: ModelInvocationRequest<unknown>): JsonObject {
+  const safe: JsonObject = {};
+  const requested = safeIdentifier(value.requested, 192);
+  const strategy = safeIdentifier(value.strategy);
+  const summary = safeErrorMessage(value.summary, request);
+  const attempt = safeNonNegativeInteger(value.attempt);
+  if (requested) safe.requested = requested;
+  if (strategy) safe.strategy = strategy;
+  if (summary) safe.summary = summary;
+  if (attempt !== undefined) safe.attempt = attempt;
+  if (typeof value.is_byok === 'boolean') safe.is_byok = value.is_byok;
+  if (isJsonObject(value.endpoints)) {
+    const endpoints: JsonObject = {};
+    const total = safeNonNegativeInteger(value.endpoints.total);
+    if (total !== undefined) endpoints.total = total;
+    if (Array.isArray(value.endpoints.available)) {
+      endpoints.available = value.endpoints.available.filter(isJsonObject).slice(0, 64).map((item) => {
+        const candidate: JsonObject = {};
+        const provider = safeIdentifier(item.provider);
+        const model = safeIdentifier(item.model, 192);
+        if (provider) candidate.provider = provider;
+        if (model) candidate.model = model;
+        if (typeof item.selected === 'boolean') candidate.selected = item.selected;
+        return candidate;
+      });
+    }
+    if (Object.keys(endpoints).length > 0) safe.endpoints = endpoints;
+  }
+  if (Array.isArray(value.attempts)) {
+    safe.attempts = value.attempts.filter(isJsonObject).slice(0, 16).map((item) => {
+      const attemptValue: JsonObject = {};
+      const provider = safeIdentifier(item.provider);
+      const model = safeIdentifier(item.model, 192);
+      const status = safeNonNegativeInteger(item.status);
+      if (provider) attemptValue.provider = provider;
+      if (model) attemptValue.model = model;
+      if (status !== undefined) attemptValue.status = status;
+      return attemptValue;
+    });
+  }
+  if (Array.isArray(value.pipeline)) {
+    safe.pipeline = value.pipeline.filter(isJsonObject).slice(0, 32).map((item) => {
+      const stage: JsonObject = {};
+      const type = safeIdentifier(item.type);
+      const name = safeIdentifier(item.name);
+      if (type) stage.type = type;
+      if (name) stage.name = name;
+      if (isJsonObject(item.data)) {
+        const summaryData: JsonObject = {};
+        for (const key of [
+          'summary', 'reason', 'category', 'filter', 'constraint', 'action', 'status',
+          'rejection_category', 'rejection_reason',
+        ]) {
+          const scalar = safeErrorMessage(item.data[key], request);
+          if (scalar) summaryData[key] = scalar;
+        }
+        if (Object.keys(summaryData).length > 0) stage.summary = summaryData;
+      }
+      return stage;
+    });
+  }
+  return safe;
+}
+
+function safeErrorMessage(value: unknown, request: ModelInvocationRequest<unknown>): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  let safe = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 512);
+  const sensitiveValues = [
+    request.credential,
+    request.prompt.system,
+    JSON.stringify(request.prompt.untrustedData),
+    ...collectPromptStrings(request.prompt.untrustedData),
+  ].filter((item) => item.length >= 4).sort((left, right) => right.length - left.length);
+  for (const sensitive of sensitiveValues) safe = safe.split(sensitive).join('[REDACTED]');
+  safe = safe
+    .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer [REDACTED]')
+    .replace(/(api[_ -]?key|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]');
+  return safe || undefined;
+}
+
+function collectPromptStrings(value: unknown, depth = 0): string[] {
+  if (depth > 6) return [];
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap((item) => collectPromptStrings(item, depth + 1)).slice(0, 128);
+  if (!isJsonObject(value)) return [];
+  return Object.values(value).flatMap((item) => collectPromptStrings(item, depth + 1)).slice(0, 128);
+}
+
+function safeCode(value: unknown): string | number | undefined {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value;
+  return safeIdentifier(value, 96);
+}
+
+function safeIdentifier(value: unknown, maximum = 128): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const safe = value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maximum);
+  return safe && /^[a-zA-Z0-9][a-zA-Z0-9._~:/ |+@-]*$/.test(safe) ? safe : undefined;
+}
+
+function sanitizeScalar(value: string, maximum: number): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maximum);
+}
+
+function safeGenerationId(value: string | null): string | undefined {
+  return value && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,191}$/.test(value) ? value : undefined;
+}
+
+function safeNonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 export function modelError(

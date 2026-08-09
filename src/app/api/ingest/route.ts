@@ -5,7 +5,7 @@ export async function POST() {
   try {
     const result = await ingestAllFeeds();
     return NextResponse.json(result);
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Ingest request failed' }, { status: 500 });
   }
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { MODEL_SETTINGS_UPDATED_EVENT } from '../model-settings-policy';
 import styles from './identity-radial.module.css';
 
 interface SafeModelStatus {
@@ -34,16 +35,24 @@ export default function ModelStatusChip() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch('/api/model-settings', { cache: 'no-store', signal: controller.signal })
-      .then(async (response) => {
-        const body = await response.json() as SafeModelStatus;
-        if (!response.ok || !body.ok) throw new Error('MODEL_SETTINGS_UNAVAILABLE');
-        setStatus(body);
-      })
-      .catch((error: unknown) => {
-        if (!(error instanceof DOMException && error.name === 'AbortError')) setUnavailable(true);
-      });
-    return () => controller.abort();
+    const load = () => {
+      void fetch('/api/model-settings', { cache: 'no-store', signal: controller.signal })
+        .then(async (response) => {
+          const body = await response.json() as SafeModelStatus;
+          if (!response.ok || !body.ok) throw new Error('MODEL_SETTINGS_UNAVAILABLE');
+          setStatus(body);
+          setUnavailable(false);
+        })
+        .catch((error: unknown) => {
+          if (!(error instanceof DOMException && error.name === 'AbortError')) setUnavailable(true);
+        });
+    };
+    load();
+    window.addEventListener(MODEL_SETTINGS_UPDATED_EVENT, load);
+    return () => {
+      controller.abort();
+      window.removeEventListener(MODEL_SETTINGS_UPDATED_EVENT, load);
+    };
   }, []);
 
   const config = status?.configuration;

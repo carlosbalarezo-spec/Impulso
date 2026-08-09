@@ -3,6 +3,12 @@ import fs from 'fs';
 import path from 'path';
 import { NextRequest } from 'next/server';
 import { POST } from '../app/api/profile-anamnesis/route';
+import {
+  assertUsableSavedConfiguration,
+  credentialReuseDecision,
+  MODEL_SETTINGS_UPDATED_EVENT,
+  SESSION_CREDENTIAL_REENTRY_MESSAGE,
+} from '../app/model-settings-policy';
 import type {
   CurrentInterviewProjection,
   IdentityVersionRecord,
@@ -121,10 +127,13 @@ async function main() {
   assert(!arbitraryStatus.body.ok && arbitraryStatus.body.error.code === 'UI_COMMAND_NOT_ALLOWED');
 
   const clientSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'profile-anamnesis-client.tsx'), 'utf8');
+  const modelSettingsSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'model-settings-panel.tsx'), 'utf8');
+  const modelSettingsRouteSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'model-settings', 'route.ts'), 'utf8');
   const radialDirectory = path.join(process.cwd(), 'src', 'app', 'identity-radial');
   const experienceSource = fs.readFileSync(path.join(radialDirectory, 'identity-radial-experience.tsx'), 'utf8');
   const navigatorSource = fs.readFileSync(path.join(radialDirectory, 'radial-ring-navigator.tsx'), 'utf8');
   const panelSource = fs.readFileSync(path.join(radialDirectory, 'radial-context-panel.tsx'), 'utf8');
+  const modelStatusChipSource = fs.readFileSync(path.join(radialDirectory, 'model-status-chip.tsx'), 'utf8');
   const radialSource = `${clientSource}\n${experienceSource}\n${navigatorSource}\n${panelSource}`;
   const cssSource = `${fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8')}\n${fs.readFileSync(path.join(radialDirectory, 'identity-radial.module.css'), 'utf8')}`;
   assert.match(experienceSource, /<label htmlFor="radial-interview-answer">/);
@@ -139,13 +148,46 @@ async function main() {
   assert.match(navigatorSource, /onKeyDown=/);
   assert.doesNotMatch(navigatorSource, /role="button"/);
 
+  const expiredSession = {
+    id: 'credential-expired', providerId: 'openrouter', storageMode: 'session' as const, available: false,
+  };
+  assert.deepEqual(credentialReuseDecision({
+    apiKey: '', activeCredentialId: expiredSession.id, credentials: [expiredSession],
+  }), { kind: 'require_reentry', message: SESSION_CREDENTIAL_REENTRY_MESSAGE });
+  assert.throws(
+    () => assertUsableSavedConfiguration({
+      configuration: { credentialId: expiredSession.id }, credentials: [expiredSession],
+    }),
+    new RegExp(SESSION_CREDENTIAL_REENTRY_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  );
+  const availableSession = { ...expiredSession, id: 'credential-current', available: true };
+  assert.deepEqual(credentialReuseDecision({
+    apiKey: '', activeCredentialId: availableSession.id, credentials: [availableSession],
+  }), { kind: 'reuse', credentialId: availableSession.id });
+  assert.doesNotThrow(() => assertUsableSavedConfiguration({
+    configuration: { credentialId: availableSession.id }, credentials: [availableSession],
+  }));
+  assert.match(modelSettingsSource, /credentialReuseDecision\(\{ apiKey, activeCredentialId: activeCredential, credentials: providerCredentials \}\)/);
+  const usabilityGate = modelSettingsSource.indexOf('assertUsableSavedConfiguration(body);');
+  const successBanner = modelSettingsSource.indexOf("setMessage({ kind: 'success', text: 'Configuración guardada.");
+  assert(usabilityGate >= 0 && successBanner > usabilityGate);
+  assert.match(modelSettingsSource, /Reintroduce la API key/);
+  assert.match(modelSettingsSource, /window\.dispatchEvent\(new Event\(MODEL_SETTINGS_UPDATED_EVENT\)\)/);
+  assert.match(modelStatusChipSource, /window\.addEventListener\(MODEL_SETTINGS_UPDATED_EVENT, load\)/);
+  assert.equal(MODEL_SETTINGS_UPDATED_EVENT, 'impulso:model-settings-updated');
+  assert.doesNotMatch(modelSettingsRouteSource, /case 'probe_openrouter_pinned_route/);
+
   console.log('[PASS] app boundary: profile creation and selection use typed services');
   console.log('[PASS] app boundary: adaptive interview reaches a reviewable structured draft');
   console.log('[PASS] app boundary: durable revision and approval complete through allowlisted commands');
   console.log('[PASS] app boundary: arbitrary workflow status mutation is rejected');
   console.log('[PASS] UI boundary: safe text rendering and semantic form labels are present');
   console.log('[PASS] UI boundary: keyboard focus, touch targets, and mobile layout are explicit');
-  console.log('Profile Anamnesis application/UI boundary tests: 6 passed, 0 failed.');
+  console.log('[PASS] UI boundary: an expired Session-only credential is never reused without a new key');
+  console.log('[PASS] UI boundary: the success banner is gated by an available returned credential');
+  console.log('[PASS] UI boundary: active-model surfaces refresh from the authoritative server projection');
+  console.log('[PASS] API boundary: temporary OpenRouter inference probes are not exposed by the model-settings route');
+  console.log('Profile Anamnesis application/UI boundary tests: 10 passed, 0 failed.');
 }
 
 async function successful(pending: ReturnType<typeof command>): Promise<SuccessResponse> {

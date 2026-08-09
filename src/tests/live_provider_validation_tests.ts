@@ -192,10 +192,10 @@ test('operator commands use the local Alpha API and never accept a command-line 
   assert.match(files[1] ?? '', /Read-Host/);
 });
 
-test('migration stores diagnostics but contains no prompt, output, or credential value columns', async () => {
-  const [base, diagnostics, zeroCostPolicy] = await Promise.all([
+test('migration stores diagnostics and catalog evidence but no prompt, output, or credential value columns', async () => {
+  const [base, diagnostics, zeroCostPolicy, dynamicCatalog] = await Promise.all([
     '0005_p3_ai_002_live_validation.sql', '0006_p3_ai_002_provider_diagnostics.sql',
-    '0007_p3_ai_002a_zero_cost_policy.sql',
+    '0007_p3_ai_002a_zero_cost_policy.sql', '0008_p3_ai_002a_dynamic_model_catalog.sql',
   ].map((name) => readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', name), 'utf8')));
   assert.match(base, /CREATE TABLE model_execution_audits/);
   assert.match(base, /cached_input_tokens/);
@@ -205,7 +205,8 @@ test('migration stores diagnostics but contains no prompt, output, or credential
   assert.match(diagnostics, /finish_reason/);
   assert.match(diagnostics, /output_part_types_json/);
   assert.match(zeroCostPolicy, /routing_metadata_json/);
-  assert.doesNotMatch(`${base}\n${diagnostics}\n${zeroCostPolicy}`, /prompt_text|response_text|api_key|credential_value|authorization_header/i);
+  assert.match(dynamicCatalog, /model_catalog_snapshots/);
+  assert.doesNotMatch(`${base}\n${diagnostics}\n${zeroCostPolicy}\n${dynamicCatalog}`, /prompt_text|response_text|api_key|credential_value|authorization_header/i);
 });
 
 interface HarnessOptions {

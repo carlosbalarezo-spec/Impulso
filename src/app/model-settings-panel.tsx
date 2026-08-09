@@ -1,6 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  assertUsableSavedConfiguration,
+  credentialReuseDecision,
+  MODEL_SETTINGS_UPDATED_EVENT,
+  SESSION_CREDENTIAL_REENTRY_MESSAGE,
+} from './model-settings-policy';
 
 type ProviderId = 'openai' | 'anthropic' | 'google-gemini' | 'openrouter' | 'moonshot-kimi' | 'deepseek' | 'alibaba-qwen' | 'zhipu-glm' | 'minimax' | 'bytedance-doubao' | 'custom-openai-compatible';
 type ReasoningLevel = 'economy' | 'balanced' | 'deep' | 'maximum';
@@ -82,27 +88,20 @@ interface ModelSettingsStatus {
     credential?: { storageMode: 'session' | 'encrypted'; available: boolean; verificationStatus: string; maskedSuffix: string };
   };
   defaultModel: {
-    candidate: {
-      providerId: ProviderId;
-      modelId: string;
-      providerLabel: string;
-      modelLabel: string;
-      credentialOwner: string;
-      recommendedReasoningLevel: ReasoningLevel;
-    };
-    selected: boolean;
-    status: 'AVAILABLE' | 'UNAVAILABLE';
+    providerId: 'openrouter';
+    status: 'DISCOVERY_REQUIRED' | 'STALE' | 'NO_CAPABILITY_CANDIDATE' | 'SHORTLIST_READY';
     message: string;
-    pricingStatus: 'VERIFIED_ZERO_COST' | 'PAID' | 'UNKNOWN' | 'STALE';
-    zeroCostEligible: boolean;
-    evidence: {
-      candidate: true;
-      capabilityValidated: boolean;
-      pricingVerified: boolean;
-      liveValidatedForAnamnesis: boolean;
-    };
-    privacyStatement: string;
-    unavailableReasons: string[];
+    freshness: 'FRESH' | 'STALE' | 'INVALID';
+    returnedRecordCount: number;
+    verifiedZeroCostRecordCount: number;
+    capabilityCandidateCount: number;
+    shortlist: Array<{
+      modelId: string;
+      canonicalModelId: string;
+      routeEligibility: 'ROUTE_VALIDATION_REQUIRED';
+    }>;
+    automaticSelection: false;
+    routeValidationRequired: true;
   };
 }
 
@@ -198,23 +197,7 @@ export default function ModelSettingsPanel() {
   const activeCredential = status?.configuration?.providerId === providerId
     ? status.configuration.credentialId
     : providerCredentials[0]?.id;
-
-  function useDefaultCandidate() {
-    const candidate = status?.defaultModel.candidate;
-    if (!candidate) return;
-    setProviderId(candidate.providerId);
-    setModelId(candidate.modelId);
-    setEndpoint('');
-    setReasoningLevel(candidate.recommendedReasoningLevel);
-    setRunLimit('0');
-    setInputPrice('');
-    setOutputPrice('');
-    setUnknownPricingAcknowledged(false);
-    setPaidExecutionAcknowledged(false);
-    setFallbackEnabled(false);
-    setAdvancedOpen(true);
-    setMessage({ kind: 'success', text: 'Candidato predeterminado seleccionado. Añade tu clave de OpenRouter y guarda la configuración.' });
-  }
+  const activeCredentialRecord = providerCredentials.find((item) => item.id === activeCredential);
 
   function selectProvider(value: ProviderId) {
     setProviderId(value);
@@ -227,7 +210,10 @@ export default function ModelSettingsPanel() {
     setBusy(true);
     setMessage(undefined);
     try {
-      let credentialId = activeCredential;
+      let credentialId: string | undefined = activeCredential;
+      const reuse = credentialReuseDecision({ apiKey, activeCredentialId: activeCredential, credentials: providerCredentials });
+      if (reuse.kind === 'require_reentry') throw new Error(reuse.message);
+      if (!apiKey) credentialId = reuse.kind === 'reuse' ? reuse.credentialId : undefined;
       if (apiKey) {
         const credentialResponse = await command({ action: 'save_credential', providerId, apiKey, storageMode }) as ModelSettingsStatus & { credential: { id: string } };
         credentialId = credentialResponse.credential.id;
@@ -262,7 +248,9 @@ export default function ModelSettingsPanel() {
           eligibleErrorClasses: [], crossProviderTransmissionAllowed: false,
         },
       }) as ModelSettingsStatus;
+      assertUsableSavedConfiguration(body);
       applyStatus(body);
+      window.dispatchEvent(new Event(MODEL_SETTINGS_UPDATED_EVENT));
       setMessage({ kind: 'success', text: 'Configuración guardada. Debe pasar la prueba antes de ser elegible.' });
     } catch (error) {
       setMessage({ kind: 'error', text: error instanceof Error ? error.message : 'No se pudo guardar.' });
@@ -335,18 +323,17 @@ export default function ModelSettingsPanel() {
           <div>
             <small id="ai-engine-title">AI engine</small>
             <strong>Default</strong>
-            <span>{status?.defaultModel.candidate.providerLabel ?? 'OpenRouter'} · MAI-DS-R1</span>
-            <em>Zero-cost candidate</em>
+            <span>OpenRouter · catálogo dinámico</span>
+            <em>RESOLVE → VALIDATE → PIN</em>
           </div>
           <div className="default-evidence" aria-label="Evidencia del modelo predeterminado">
-            <EvidenceBadge label="Candidate" ready />
-            <EvidenceBadge label="Capability validated" ready={status?.defaultModel.evidence.capabilityValidated === true} />
-            <EvidenceBadge label="Pricing verified" ready={status?.defaultModel.evidence.pricingVerified === true} />
-            <EvidenceBadge label="Live validated for Anamnesis" ready={status?.defaultModel.evidence.liveValidatedForAnamnesis === true} />
+            <EvidenceBadge label="Catalog fresh" ready={status?.defaultModel.freshness === 'FRESH'} />
+            <EvidenceBadge label="Zero-cost metadata" ready={(status?.defaultModel.verifiedZeroCostRecordCount ?? 0) > 0} />
+            <EvidenceBadge label="Capability candidates" ready={(status?.defaultModel.capabilityCandidateCount ?? 0) > 0} />
+            <EvidenceBadge label="Route validated" ready={false} />
           </div>
-          <p>{status?.defaultModel.message ?? 'Modelo gratuito predeterminado no disponible actualmente.'}</p>
-          <p className="privacy-statement">{status?.defaultModel.privacyStatement ?? 'No se afirma Zero Data Retention antes de verificar la ruta.'}</p>
-          <button type="button" onClick={useDefaultCandidate} disabled={busy || !status}>Use default</button>
+          <p>{status?.defaultModel.message ?? 'Se requiere un catálogo vigente antes de resolver modelos de costo cero.'}</p>
+          <p className="privacy-statement">Ningún candidato se selecciona ni se fija antes de validar su modelo y su ruta concreta.</p>
         </section>
         <details className="advanced-model-settings" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
           <summary><span><strong>Advanced</strong><small>Bring your own model</small></span><span>Configure</span></summary>
@@ -358,7 +345,8 @@ export default function ModelSettingsPanel() {
           </label>
           <label>Modelo exacto<input value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder="Identificador del proveedor" required /></label>
           {(providerId === 'custom-openai-compatible' || endpoint) && <label>Endpoint compatible<input type="url" value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder={selectedProvider?.baseUrl ?? 'https://…/v1'} required={providerId === 'custom-openai-compatible'} /></label>}
-          <label>Clave API {activeCredential && <small>Actual: {providerCredentials.find((item) => item.id === activeCredential)?.maskedSuffix}</small>}<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="new-password" placeholder={activeCredential ? 'Dejar vacío para conservar' : 'Introduce la clave'} /></label>
+          <label>Clave API {activeCredentialRecord && <small>{activeCredentialRecord.available ? 'Actual' : 'Expirada'}: {activeCredentialRecord.maskedSuffix}</small>}<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="new-password" placeholder={activeCredentialRecord?.available ? 'Dejar vacío para conservar' : 'Reintroduce la API key'} aria-describedby={!activeCredentialRecord?.available && activeCredentialRecord?.storageMode === 'session' ? 'expired-session-credential-help' : undefined} /></label>
+          {!activeCredentialRecord?.available && activeCredentialRecord?.storageMode === 'session' && <p id="expired-session-credential-help" className="field-error">{SESSION_CREDENTIAL_REENTRY_MESSAGE}</p>}
           <label>Almacenamiento de la nueva clave<select value={storageMode} onChange={(event) => setStorageMode(event.target.value as 'session' | 'encrypted')}><option value="session">Session only · desaparece al terminar el runtime</option><option value="encrypted">Encrypted at rest · servidor y master key</option></select></label>
           <label>Nivel de razonamiento<select value={reasoningLevel} onChange={(event) => setReasoningLevel(event.target.value as ReasoningLevel)}>{Object.entries(REASONING_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label>Límite por ejecución (USD, no es un cargo garantizado)<input inputMode="decimal" value={runLimit} onChange={(event) => setRunLimit(event.target.value)} pattern="\d+(\.\d{1,6})?" required /></label>
@@ -470,12 +458,6 @@ function settingsSummary(status: ModelSettingsStatus | undefined): string {
 }
 
 function pricingLabel(status: ModelSettingsStatus | undefined): string {
-  if (status?.defaultModel.selected) {
-    if (status.defaultModel.pricingStatus === 'VERIFIED_ZERO_COST') return 'Costo cero verificado · metadatos de OpenRouter';
-    if (status.defaultModel.pricingStatus === 'PAID') return 'Pagado · requiere activación explícita';
-    if (status.defaultModel.pricingStatus === 'STALE') return 'No gratuito · verificación de precio obsoleta';
-    return 'No gratuito · precio sin verificar';
-  }
   if (status?.pricingState === 'configured') return 'Estimable · tarifa configurada por el usuario';
   if (status?.pricingState === 'stale') return 'Desconocido · tarifa marcada como obsoleta';
   return 'Desconocido · precios no configurados';

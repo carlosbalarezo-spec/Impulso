@@ -6,6 +6,7 @@ import { createActorResolver } from '@/lib/profile-anamnesis/actorResolver';
 import { readProfileAnamnesisConfiguration } from '@/lib/profile-anamnesis/configuration';
 import { ANAMNESIS_NODE_MODEL_POLICIES } from '@/lib/model-gateway/anamnesis';
 import { disabledFallback } from '@/lib/model-gateway/configurationService';
+import { catalogRequirementsFromNodePolicies } from '@/lib/model-gateway/catalog';
 import { getModelGatewayServerRuntime } from '@/lib/model-gateway/runtime';
 import { PROVIDER_IDS, type ExplicitFallbackPolicy, type ModelPricing } from '@/lib/model-gateway/types';
 
@@ -80,6 +81,42 @@ export async function POST(request: NextRequest) {
         const result = await runtimeValue.configurations.testConnection(actor);
         return NextResponse.json({ ...(await safeStatus(runtimeValue, actor)), probe: result.probe });
       }
+      case 'inspect_openrouter_literal_metadata': {
+        const metadata = await runtimeValue.configurations.inspectOpenRouterLiteralMetadata(
+          actor,
+          requiredString(body.modelId, 'modelId'),
+        );
+        return NextResponse.json({ ok: true, metadata });
+      }
+      case 'discover_openrouter_zero_cost_catalog': {
+        const discovery = await runtimeValue.catalogDiscovery.discover(
+          actor,
+          catalogRequirementsFromNodePolicies(ANAMNESIS_NODE_MODEL_POLICIES),
+        );
+        return NextResponse.json({ ok: discovery.ok, discovery });
+      }
+      case 'resolve_openrouter_request_shape_candidate': {
+        const selection = await runtimeValue.requestShapeValidation.selectCandidate(actor);
+        return NextResponse.json({ ok: true, selection });
+      }
+      case 'inspect_openrouter_request_shape_endpoints': {
+        const inspection = await runtimeValue.requestShapeValidation.inspectSelectedCandidate(actor);
+        return NextResponse.json({ ok: inspection.result.ok, inspection });
+      }
+      case 'reevaluate_openrouter_request_shape_routes': {
+        const observation = await runtimeValue.requestShapeValidation.reevaluateAndPinPersistedRoute(
+          actor,
+          requiredString(body.modelId, 'modelId'),
+        );
+        return NextResponse.json({ ok: true, observation });
+      }
+      case 'audit_openrouter_pinned_request_locally': {
+        const audit = await runtimeValue.requestShapeValidation.auditPinnedRequestLocally(
+          actor,
+          requiredString(body.modelId, 'modelId'),
+        );
+        return NextResponse.json({ ok: true, audit });
+      }
       case 'delete_credential': {
         await runtimeValue.configurations.deleteCredential(actor, requiredString(body.credentialId, 'credentialId'));
         return NextResponse.json(await safeStatus(runtimeValue, actor));
@@ -98,7 +135,6 @@ export async function POST(request: NextRequest) {
 
 async function safeStatus(runtimeValue: Awaited<ReturnType<typeof getModelGatewayServerRuntime>>, actor: { tenantId: string; userId: string }) {
   const status = await runtimeValue.configurations.status(actor);
-  const internalConfiguration = await runtimeValue.configurations.getInternal(actor);
   const probe = status.configuration?.latestProbe;
   const eligibility = Object.entries(ANAMNESIS_NODE_MODEL_POLICIES).map(([nodeId, policy]) => ({
     nodeId,
@@ -109,13 +145,16 @@ async function safeStatus(runtimeValue: Awaited<ReturnType<typeof getModelGatewa
     maximumCallCostMicros: (policy.maximumCallCostMicros ?? policy.maximumCostMicros).toString(),
     missingCapabilities: policy.minimumCapabilities.filter((key) => !probe || !capabilitySatisfied(probe.capabilities[key])),
   }));
+  const catalogRequirements = catalogRequirementsFromNodePolicies(ANAMNESIS_NODE_MODEL_POLICIES);
+  const catalogSnapshot = await runtimeValue.catalogs.getCatalogSnapshot(actor, 'openrouter');
   return {
     ok: true,
     ...status,
     eligibility,
     pricingState: status.configuration?.pricing.state ?? 'unknown' as const,
     defaultModel: runtimeValue.defaultPolicy.resolve({
-      configuration: internalConfiguration,
+      snapshot: catalogSnapshot,
+      requirements: catalogRequirements,
       now: new Date().toISOString(),
     }),
     liveValidation: await runtimeValue.liveValidation.status(actor),

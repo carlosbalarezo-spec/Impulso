@@ -280,7 +280,25 @@ export interface ModelInvocationRequest<T> {
   nodeId: string;
   tenantId: string;
   profileId: string;
+  openRouterRouting?: OpenRouterProviderRouting;
+  openRouterDiagnosticCompatibility?: {
+    outputTokenField?: 'max_tokens';
+    omitZdr?: true;
+  };
   signal?: AbortSignal;
+}
+
+export interface OpenRouterProviderRouting {
+  only: [string];
+  allow_fallbacks: false;
+  require_parameters: true;
+  data_collection: 'deny';
+  zdr: true;
+  max_price: {
+    prompt: 0;
+    completion: 0;
+    request?: 0;
+  };
 }
 
 export interface RawModelUsage {
@@ -290,6 +308,8 @@ export interface RawModelUsage {
   cachedInputTokens?: number;
   reasoningTokens?: number;
   reportedCostMicros?: bigint;
+  reportedCostUsd?: string;
+  upstreamInferenceCostUsd?: string;
 }
 
 export interface RawModelResult {

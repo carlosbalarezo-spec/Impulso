@@ -6,6 +6,7 @@ import {
   Aes256GcmCipher,
   ANAMNESIS_NODE_MODEL_POLICIES,
   AnthropicMessagesAdapter,
+  buildOpenAICompatibleRequestBody,
   ConfiguredAnamnesisCapabilities,
   DefaultModelCapabilityProbe,
   DefaultModelCapabilityRegistry,
@@ -15,12 +16,25 @@ import {
   ExactMicrosBudgetLedger,
   GoogleGenerateContentAdapter,
   InMemoryModelGatewayRepository,
+  ModelConfigurationService,
   ModelRoutingPolicy,
   OpenAICompatibleAdapter,
   OpenAIResponsesAdapter,
+  OpenRouterCatalogDiscoveryService,
+  OpenRouterModelCatalogClient,
   OpenRouterModelMetadataVerifier,
-  DEFAULT_ZERO_COST_MODEL_CANDIDATE,
-  OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+  OpenRouterEndpointMetadataClient,
+  RequestShapeZeroCostValidationService,
+  SYNTHETIC_ANAMNESIS_REQUEST_SHAPE,
+  catalogFreshness,
+  catalogRequirementsFromNodePolicies,
+  parseOpenRouterModelCatalog,
+  parseOpenRouterEndpointMetadata,
+  interpretAbsentOptionalRequestPrice,
+  pinOpenRouterRouteDeterministically,
+  reevaluatePersistedOpenRouterObservation,
+  selectRequestShapeCandidate,
+  resolveDefaultFreeCatalog,
   effectivePricingVerificationStatus,
   parseOpenRouterModelMetadata,
   pricingApprovalFingerprint,
@@ -42,6 +56,7 @@ import {
   type ModelProviderAdapter,
   type ModelProviderId,
   type NodeModelPolicy,
+  type OpenRouterCatalogSnapshot,
   type RawModelResult,
 } from '../lib/model-gateway';
 import { DeterministicAnamnesisCapabilities } from '../lib/profile-anamnesis/capabilities';
@@ -65,6 +80,7 @@ const NOW = '2026-08-05T12:00:00.000Z';
 const FUTURE = '2099-01-01T00:00:00.000Z';
 const ENDPOINT = 'http://127.0.0.1:9999/v1';
 const SCOPE = { tenantId: 'tenant-model-tests', userId: 'user-model-tests' };
+const OPENROUTER_TEST_MODEL = 'example/catalog-fixture:free';
 
 test('registry: all first-class providers are registered with explicit protocol boundaries', () => {
   const registry = new DefaultModelProviderRegistry();
@@ -75,7 +91,7 @@ test('registry: all first-class providers are registered with explicit protocol 
   const openRouter = registry.getPreset('openrouter');
   assert.equal(openRouter.protocol, 'openai-compatible');
   assert.equal(openRouter.credentialOwner, 'OpenRouter');
-  assert.deepEqual(openRouter.defaultModels, ['microsoft/mai-ds-r1:free']);
+  assert.deepEqual(openRouter.defaultModels, []);
   assert.equal(registry.getPreset('deepseek').compatibility, 'requires_probe');
 });
 
@@ -311,78 +327,58 @@ test('cost: known fallback pricing hard-stops before alternate transmission when
   assert.equal(harness.adapter.calls.length, 1);
 });
 
-test('default policy: the OpenRouter candidate requires separate current capability and zero-price evidence', () => {
-  const pricing = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
-  const policy = new DefaultZeroCostModelPolicy();
-  const resolution = policy.resolve({ configuration: openRouterConfiguration(pricing), now: NOW });
-  assert.equal(resolution.status, 'AVAILABLE');
-  assert.equal(resolution.zeroCostEligible, true);
-  assert.deepEqual(resolution.evidence, {
-    candidate: true, capabilityValidated: true, pricingVerified: true, liveValidatedForAnamnesis: false,
-  });
-  assert.equal(resolution.candidate.credentialOwner, 'OpenRouter');
-  assert.match(resolution.privacyStatement, /no se afirma Zero Data Retention/i);
-});
-
-test('default policy: unavailable, stale, and capability-ineligible candidates fail closed', () => {
-  const policy = new DefaultZeroCostModelPolicy();
-  const zero = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
-  const unavailable = policy.resolve({ configuration: undefined, now: NOW });
-  assert.equal(unavailable.status, 'UNAVAILABLE');
-  assert.equal(unavailable.message, 'Modelo gratuito predeterminado no disponible actualmente.');
-  const stale = policy.resolve({ configuration: openRouterConfiguration(zero), now: '2026-08-07T12:00:00.000Z' });
-  assert.equal(stale.pricingStatus, 'STALE');
-  assert.equal(stale.status, 'UNAVAILABLE');
-  const incapable = policy.resolve({
-    configuration: openRouterConfiguration(zero, { schemaCompliance: false }),
+test('default policy: discovery is required until a fresh catalog exists', () => {
+  const resolution = new DefaultZeroCostModelPolicy().resolve({
+    snapshot: undefined,
+    requirements: catalogRequirements(false),
     now: NOW,
   });
-  assert.equal(incapable.evidence.capabilityValidated, false);
-  assert.equal(incapable.status, 'UNAVAILABLE');
+  assert.equal(resolution.status, 'DISCOVERY_REQUIRED');
+  assert.equal(resolution.automaticSelection, false);
+  assert.equal(resolution.routeValidationRequired, true);
+  assert.deepEqual(resolution.shortlist, []);
 });
 
-test('default policy: candidate is replaceable, ZDR is never inferred, and paid alternatives are not automatic', () => {
-  const replacementModel = 'example/replacement-zero';
-  const replacement = {
-    ...DEFAULT_ZERO_COST_MODEL_CANDIDATE,
-    modelId: replacementModel,
-    modelLabel: 'Replacement Zero',
-    privacy: { dataCollection: 'deny' as const, zdrRequired: true },
-  };
-  const pricing = parseOpenRouterModelMetadata(openRouterMetadata('0', {}, replacementModel), replacementModel, new Date(NOW));
-  const configuration = openRouterConfiguration(pricing, {}, replacementModel);
-  const policy = new DefaultZeroCostModelPolicy(replacement);
-  const unknownZdr = policy.resolve({ configuration, now: NOW });
-  assert.equal(unknownZdr.privacyEligible, false);
-  assert.equal(unknownZdr.status, 'UNAVAILABLE');
-  assert.match(unknownZdr.privacyStatement, /no puede afirmar ZDR/i);
+test('default policy: a fresh zero-cost model becomes only a route-validation candidate', () => {
+  const snapshot = catalogSnapshot([
+    catalogModel('example/zero', { reasoning: true }),
+  ]);
+  const resolution = new DefaultZeroCostModelPolicy().resolve({
+    snapshot,
+    requirements: catalogRequirements(true),
+    now: NOW,
+  });
+  assert.equal(resolution.status, 'SHORTLIST_READY');
+  assert.equal(resolution.verifiedZeroCostRecordCount, 1);
+  assert.equal(resolution.capabilityCandidateCount, 1);
+  assert.equal(resolution.shortlist[0]?.modelId, 'example/zero');
+  assert.equal(resolution.shortlist[0]?.modelEligibility, 'CAPABILITY_CANDIDATE');
+  assert.equal(resolution.shortlist[0]?.routeEligibility, 'ROUTE_VALIDATION_REQUIRED');
+});
 
-  const zdrPricing = {
-    ...pricing,
-    verification: pricing.verification ? { ...pricing.verification, zdrEligibility: 'VERIFIED' as const } : undefined,
-  };
-  const verifiedZdr = policy.resolve({ configuration: openRouterConfiguration(zdrPricing, {}, replacementModel), now: NOW });
-  assert.equal(verifiedZdr.privacyEligible, true);
-  assert.equal(verifiedZdr.status, 'AVAILABLE');
-
-  const paidPricing = parseOpenRouterModelMetadata(
-    openRouterMetadata('0', { request: '0.01' }, replacementModel), replacementModel, new Date(NOW),
-  );
-  const paid = policy.resolve({ configuration: openRouterConfiguration(paidPricing, {}, replacementModel), now: NOW });
-  assert.equal(paid.pricingStatus, 'PAID');
-  assert.equal(policy.chooseVerifiedZeroCostAlternative([paid]), undefined);
-  assert.equal(policy.chooseVerifiedZeroCostAlternative([paid, verifiedZdr])?.candidate.modelId, replacementModel);
+test('default policy: stale catalog remains display evidence but cannot certify a candidate', () => {
+  const snapshot = catalogSnapshot([catalogModel('example/stale')], 1_000);
+  const resolution = resolveDefaultFreeCatalog({
+    snapshot,
+    requirements: catalogRequirements(false),
+    now: '2026-08-05T12:00:02.000Z',
+  });
+  assert.equal(catalogFreshness(snapshot, NOW), 'FRESH');
+  assert.equal(resolution.freshness, 'STALE');
+  assert.equal(resolution.status, 'STALE');
+  assert.equal(resolution.verifiedZeroCostRecordCount, 1);
+  assert.deepEqual(resolution.shortlist, []);
 });
 
 test('pricing authority: provider and model mismatches cannot reuse a verified-zero result', () => {
-  const pricing = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
-  assert.equal(effectivePricingVerificationStatus(pricing, 'google-gemini', OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, NOW), 'UNKNOWN');
+  const pricing = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_TEST_MODEL, new Date(NOW));
+  assert.equal(effectivePricingVerificationStatus(pricing, 'google-gemini', OPENROUTER_TEST_MODEL, NOW), 'UNKNOWN');
   assert.equal(effectivePricingVerificationStatus(pricing, 'openrouter', 'another/model:free', NOW), 'UNKNOWN');
   const mismatchedEnvelope = parseOpenRouterModelMetadata(openRouterMetadata('0'), 'another/model:free', new Date(NOW));
   assert.equal(mismatchedEnvelope.verification?.status, 'UNKNOWN');
   assert.equal(effectivePricingVerificationStatus(
     { ...pricing, requestMicrosPerRequest: BigInt(1) },
-    'openrouter', OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, NOW,
+    'openrouter', OPENROUTER_TEST_MODEL, NOW,
   ), 'UNKNOWN');
 });
 
@@ -471,6 +467,96 @@ test('secrets: session secrets disappear on runtime loss while encrypted credent
   assert.equal(await reconstructed.resolve(SCOPE, 'credential-durable'), 'durable-secret-3333');
 });
 
+test('configuration: an available Session-only credential saves and projects the new active model only', async () => {
+  clearSessionSecretsForTests();
+  const harness = configurationServiceHarness();
+  await harness.service.saveCredential({
+    scope: SCOPE, providerId: 'openrouter', credentialId: 'credential-session-active',
+    apiKey: 'synthetic-session-key-available', storageMode: 'session',
+  });
+  await saveOpenRouterConfiguration(harness.service, 'credential-session-active', 'microsoft/mai-ds-r1:free');
+  await saveOpenRouterConfiguration(harness.service, 'credential-session-active', 'google/gemma-4-26b-a4b-it:free');
+  const status = await harness.service.status(SCOPE);
+  assert.equal(status.configuration?.providerId, 'openrouter');
+  assert.equal(status.configuration?.modelId, 'google/gemma-4-26b-a4b-it:free');
+  assert.equal(status.configuration?.reasoningLevel, 'economy');
+  assert.equal(status.configuration?.fallback.enabled, false);
+  assert.equal(status.credentials.find((item) => item.id === 'credential-session-active')?.available, true);
+  assert(!JSON.stringify(status.configuration).includes('microsoft/mai-ds-r1:free'));
+});
+
+test('configuration: an expired Session-only credential fails closed with SESSION_CREDENTIAL_EXPIRED', async () => {
+  clearSessionSecretsForTests();
+  const harness = configurationServiceHarness();
+  await harness.service.saveCredential({
+    scope: SCOPE, providerId: 'openrouter', credentialId: 'credential-session-expired',
+    apiKey: 'synthetic-session-key-expired', storageMode: 'session',
+  });
+  clearSessionSecretsForTests();
+  await assert.rejects(
+    () => saveOpenRouterConfiguration(harness.service, 'credential-session-expired'),
+    code('SESSION_CREDENTIAL_EXPIRED'),
+  );
+  assert.equal(await harness.repository.get(SCOPE), undefined);
+});
+
+test('configuration: a valid encrypted-at-rest credential remains usable', async () => {
+  clearSessionSecretsForTests();
+  const harness = configurationServiceHarness(new Aes256GcmCipher(keyring(8)));
+  await harness.service.saveCredential({
+    scope: SCOPE, providerId: 'openrouter', credentialId: 'credential-encrypted-valid',
+    apiKey: 'synthetic-encrypted-key-valid', storageMode: 'encrypted',
+  });
+  const saved = await saveOpenRouterConfiguration(harness.service, 'credential-encrypted-valid');
+  assert.equal(saved.modelId, 'google/gemma-4-26b-a4b-it:free');
+  assert.equal((await harness.service.status(SCOPE)).credentials[0]?.available, true);
+});
+
+test('configuration: deleted and missing credentials fail as unavailable', async () => {
+  clearSessionSecretsForTests();
+  const harness = configurationServiceHarness();
+  await harness.service.saveCredential({
+    scope: SCOPE, providerId: 'openrouter', credentialId: 'credential-deleted',
+    apiKey: 'synthetic-session-key-deleted', storageMode: 'session',
+  });
+  await harness.vault.delete(SCOPE, 'credential-deleted', NOW);
+  await assert.rejects(
+    () => saveOpenRouterConfiguration(harness.service, 'credential-deleted'),
+    code('CREDENTIAL_UNAVAILABLE'),
+  );
+  await assert.rejects(
+    () => saveOpenRouterConfiguration(harness.service, 'credential-never-existed'),
+    code('CREDENTIAL_UNAVAILABLE'),
+  );
+});
+
+test('configuration: a credential belonging to another provider is rejected explicitly', async () => {
+  clearSessionSecretsForTests();
+  const harness = configurationServiceHarness();
+  await harness.service.saveCredential({
+    scope: SCOPE, providerId: 'openai', credentialId: 'credential-provider-mismatch',
+    apiKey: 'synthetic-provider-mismatch-key', storageMode: 'session',
+  });
+  await assert.rejects(
+    () => saveOpenRouterConfiguration(harness.service, 'credential-provider-mismatch'),
+    code('CREDENTIAL_PROVIDER_MISMATCH'),
+  );
+});
+
+test('configuration: another tenant or user cannot reuse a credential identifier', async () => {
+  clearSessionSecretsForTests();
+  const harness = configurationServiceHarness();
+  await harness.service.saveCredential({
+    scope: { tenantId: 'other-tenant', userId: 'other-user' },
+    providerId: 'openrouter', credentialId: 'credential-other-scope',
+    apiKey: 'synthetic-other-scope-key', storageMode: 'session',
+  });
+  await assert.rejects(
+    () => saveOpenRouterConfiguration(harness.service, 'credential-other-scope'),
+    code('CREDENTIAL_UNAVAILABLE'),
+  );
+});
+
 test('secrets: production refuses to start without environment-owned encryption configuration', () => {
   assert.throws(() => readSecretKeyring({}, 'production'), code('MODEL_ENCRYPTION_NOT_CONFIGURED'));
   assert.equal(readSecretKeyring({}, 'development'), undefined);
@@ -523,19 +609,24 @@ test('openrouter: native routing controls, reasoning, provenance, and exact repo
     headers = init?.headers as Record<string, string>;
     body = JSON.parse(String(init?.body)) as JsonObject;
     return response({
-      id: 'openrouter-request-1', model: OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+      id: 'openrouter-request-1', model: OPENROUTER_TEST_MODEL,
       provider: 'Azure',
       openrouter_metadata: { provider_name: 'Azure', provider_slug: 'azure', zdr: false, private_value: 'must-not-persist' },
-      choices: [{ message: { content: '{"value":"ok"}' }, finish_reason: 'stop' }],
+      choices: [{
+        message: { content: '{"value":"ok"}' },
+        finish_reason: 'stop',
+        native_finish_reason: 'stop',
+      }],
       usage: {
         prompt_tokens: 10, completion_tokens: 7, total_tokens: 17,
         completion_tokens_details: { reasoning_tokens: 3 }, cost: 0.000123,
+        cost_details: { upstream_inference_cost: '0.000100' },
       },
     });
   });
   const request = invocation('openrouter');
   request.endpoint = 'https://openrouter.ai/api/v1';
-  request.modelId = OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL;
+  request.modelId = OPENROUTER_TEST_MODEL;
   request.reasoningParameters = { effort: 'low' };
   const result = await adapter.invoke(request);
   assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
@@ -543,35 +634,234 @@ test('openrouter: native routing controls, reasoning, provenance, and exact repo
   assert.equal(body.max_completion_tokens, 100);
   assert(!('max_tokens' in body));
   assert.deepEqual(body.reasoning, { effort: 'low' });
-  assert.deepEqual(body.provider, { allow_fallbacks: false, require_parameters: true, data_collection: 'deny' });
+  assert.deepEqual(body.provider, { allow_fallbacks: false, require_parameters: true, data_collection: 'deny', zdr: true });
   assert.equal(result.usage.reportedCostMicros, BigInt(123));
+  assert.equal(result.usage.reportedCostUsd, '0.000123');
+  assert.equal(result.usage.upstreamInferenceCostUsd, '0.000100');
   assert.equal(result.usage.reasoningTokens, 3);
   assert.equal(result.diagnostics?.upstreamProvider, 'Azure');
-  assert.deepEqual(result.diagnostics?.routingMetadata, { provider_name: 'Azure', provider_slug: 'azure', zdr: false });
+  assert.deepEqual(result.diagnostics?.routingMetadata, {
+    provider_name: 'Azure',
+    provider_slug: 'azure',
+    zdr: false,
+    native_finish_reason: 'stop',
+  });
   assert(!JSON.stringify(result.diagnostics).includes('must-not-persist'));
 });
 
+test('openrouter: pinned requests enforce privacy, no fallback, exact route, and zero max prices', async () => {
+  let body: JsonObject = {};
+  const adapter = new OpenAICompatibleAdapter(async (_input, init) => {
+    body = JSON.parse(String(init?.body)) as JsonObject;
+    return response({
+      model: OPENROUTER_TEST_MODEL,
+      provider: 'Darkbloom',
+      choices: [{ message: { content: '{"value":"ok"}' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5, cost: '0', cost_details: { upstream_inference_cost: '0' } },
+    });
+  });
+  const request = invocation('openrouter');
+  request.endpoint = 'https://openrouter.ai/api/v1';
+  request.openRouterRouting = {
+    only: ['darkbloom'], allow_fallbacks: false, require_parameters: true,
+    data_collection: 'deny', zdr: true,
+    max_price: { prompt: 0, completion: 0, request: 0 },
+  };
+  const result = await adapter.invoke(request);
+  assert.deepEqual(body.provider, request.openRouterRouting);
+  assert.equal(result.usage.reportedCostUsd, '0');
+  assert.equal(result.usage.upstreamInferenceCostUsd, '0');
+});
+
+test('openrouter: max_tokens compatibility override is probe-scoped and changes exactly one serialized field', () => {
+  const normal = invocation('openrouter');
+  normal.endpoint = 'https://openrouter.ai/api/v1';
+  normal.modelId = OPENROUTER_TEST_MODEL;
+  normal.reasoningParameters = { effort: 'low' };
+  normal.openRouterRouting = {
+    only: ['darkbloom'], allow_fallbacks: false, require_parameters: true,
+    data_collection: 'deny', zdr: true,
+    max_price: { prompt: 0, completion: 0, request: 0 },
+  };
+  const diagnostic = {
+    ...normal,
+    openRouterDiagnosticCompatibility: { outputTokenField: 'max_tokens' as const },
+  };
+  const normalBody = buildOpenAICompatibleRequestBody(normal);
+  const diagnosticBody = buildOpenAICompatibleRequestBody(diagnostic);
+  assert.equal(normalBody.max_completion_tokens, normal.policy.maximumOutputTokens);
+  assert(!('max_tokens' in normalBody));
+  assert.equal(diagnosticBody.max_tokens, normal.policy.maximumOutputTokens);
+  assert(!('max_completion_tokens' in diagnosticBody));
+  const normalizedNormal: JsonObject = { ...normalBody, max_tokens: normalBody.max_completion_tokens };
+  delete normalizedNormal.max_completion_tokens;
+  assert.deepEqual(diagnosticBody, normalizedNormal);
+});
+
+test('openrouter: synthetic no-ZDR diagnostic changes only provider.zdr from the max_tokens probe', () => {
+  const withZdr = controlledSyntheticOpenRouterProbeInvocation();
+  withZdr.endpoint = 'https://openrouter.ai/api/v1';
+  withZdr.modelId = OPENROUTER_TEST_MODEL;
+  withZdr.reasoningParameters = { effort: 'low' };
+  withZdr.openRouterRouting = {
+    only: ['darkbloom'], allow_fallbacks: false, require_parameters: true,
+    data_collection: 'deny', zdr: true,
+    max_price: { prompt: 0, completion: 0, request: 0 },
+  };
+  withZdr.openRouterDiagnosticCompatibility = { outputTokenField: 'max_tokens' };
+  const withoutZdr = {
+    ...withZdr,
+    openRouterDiagnosticCompatibility: { outputTokenField: 'max_tokens' as const, omitZdr: true as const },
+  };
+  const withZdrBody = buildOpenAICompatibleRequestBody(withZdr);
+  const withoutZdrBody = buildOpenAICompatibleRequestBody(withoutZdr);
+  assert.equal(withZdrBody.max_tokens, withZdr.policy.maximumOutputTokens);
+  assert(!('max_completion_tokens' in withZdrBody));
+  assert.equal((withZdrBody.provider as JsonObject).zdr, true);
+  assert(!('zdr' in (withoutZdrBody.provider as JsonObject)));
+  const normalizedWithoutZdr: JsonObject = {
+    ...withoutZdrBody,
+    provider: { ...(withoutZdrBody.provider as JsonObject), zdr: true },
+  };
+  assert.deepEqual(normalizedWithoutZdr, withZdrBody);
+});
+
+test('openrouter: max_completion_tokens no-ZDR diagnostic differs only from the authorized max_tokens field', () => {
+  const authorized = controlledSyntheticOpenRouterProbeInvocation();
+  authorized.endpoint = 'https://openrouter.ai/api/v1';
+  authorized.modelId = 'google/gemma-4-26b-a4b-it:free';
+  authorized.policy = { ...authorized.policy, maximumOutputTokens: 128 };
+  authorized.reasoningParameters = { effort: 'low' };
+  authorized.openRouterRouting = {
+    only: ['darkbloom'], allow_fallbacks: false, require_parameters: true,
+    data_collection: 'deny', zdr: true,
+    max_price: { prompt: 0, completion: 0, request: 0 },
+  };
+  authorized.openRouterDiagnosticCompatibility = { outputTokenField: 'max_tokens', omitZdr: true };
+  const restored = {
+    ...authorized,
+    openRouterDiagnosticCompatibility: { omitZdr: true as const },
+  };
+  const authorizedBody = buildOpenAICompatibleRequestBody(authorized);
+  const restoredBody = buildOpenAICompatibleRequestBody(restored);
+  assert.equal(restoredBody.max_completion_tokens, 128);
+  assert(!('max_tokens' in restoredBody));
+  assert(!('zdr' in (restoredBody.provider as JsonObject)));
+  const normalizedAuthorized: JsonObject = {
+    ...authorizedBody,
+    max_completion_tokens: authorizedBody.max_tokens,
+  };
+  delete normalizedAuthorized.max_tokens;
+  assert.deepEqual(restoredBody, normalizedAuthorized);
+});
+
+test('openrouter: provider-side zero-price guard rejection is surfaced once without retry', async () => {
+  let calls = 0;
+  const adapter = new OpenAICompatibleAdapter(async () => {
+    calls += 1;
+    return response({ error: { message: 'Price changed.' } }, 400);
+  });
+  const request = invocation('openrouter');
+  request.endpoint = 'https://openrouter.ai/api/v1';
+  request.openRouterRouting = {
+    only: ['darkbloom'], allow_fallbacks: false, require_parameters: true,
+    data_collection: 'deny', zdr: true,
+    max_price: { prompt: 0, completion: 0, request: 0 },
+  };
+  await assert.rejects(() => adapter.invoke(request), (error: unknown) => {
+    assert(error instanceof GraphKernelError);
+    assert.equal(error.code, 'MODEL_UNSUPPORTED_PARAMETER');
+    assert.equal(error.details.providerCallMade, true);
+    return true;
+  });
+  assert.equal(calls, 1);
+});
+
+test('openrouter: non-2xx diagnostics preserve only allowlisted router fields and redact secrets and prompt data', async () => {
+  let calls = 0;
+  let metadataHeader = '';
+  const adapter = new OpenAICompatibleAdapter(async (_input, init) => {
+    calls += 1;
+    metadataHeader = (init?.headers as Record<string, string>)['X-OpenRouter-Metadata'];
+    return new Response(JSON.stringify({
+      error: {
+        code: 404,
+        message: 'No allowed providers for never-log-this-key and private-profile-fragment',
+        metadata: {
+          error_type: 'not_found', provider_code: 404, provider_name: 'Darkbloom',
+          arbitrary_private: 'must-not-survive', nested: { raw: 'must-not-survive' },
+        },
+      },
+      openrouter_metadata: {
+        requested: OPENROUTER_TEST_MODEL, strategy: 'direct', attempt: 0,
+        summary: 'available=1, selected=none', is_byok: false,
+        endpoints: {
+          total: 1,
+          available: [{ provider: 'Darkbloom', model: OPENROUTER_TEST_MODEL, selected: false, secret: 'must-not-survive' }],
+        },
+        attempts: [],
+        pipeline: [{
+          type: 'routing', name: 'provider-filter',
+          data: { constraint: 'zdr', action: 'rejected', arbitrary_payload: 'must-not-survive' },
+        }],
+        arbitrary_top_level: 'must-not-survive',
+      },
+      arbitrary_body: 'must-not-survive',
+    }), {
+      status: 404,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'x-generation-id': 'gen-safe-123',
+        'x-secret-header': 'must-not-survive',
+      },
+    });
+  });
+  const request = invocation('openrouter');
+  request.endpoint = 'https://openrouter.ai/api/v1';
+  request.prompt.untrustedData = { synthetic: true, marker: 'private-profile-fragment' };
+  await assert.rejects(() => adapter.invoke(request), (error: unknown) => {
+    assert(error instanceof GraphKernelError);
+    assert.equal(error.details.httpStatus, 404);
+    assert.equal(error.details.providerContentType, 'application/json; charset=utf-8');
+    assert.equal(error.details.generationId, 'gen-safe-123');
+    assert(isRecord(error.details.providerError));
+    assert.equal(error.details.providerError.error_type, 'not_found');
+    assert.equal(error.details.providerError.provider_code, 404);
+    assert.equal(error.details.providerError.provider_name, 'Darkbloom');
+    assert.match(String(error.details.providerError.message), /\[REDACTED\]/);
+    assert(isRecord(error.details.openRouterMetadata));
+    assert.equal(error.details.openRouterMetadata.attempt, 0);
+    const serialized = JSON.stringify(error.details);
+    for (const forbidden of ['never-log-this-key', 'private-profile-fragment', 'must-not-survive', 'arbitrary_private', 'arbitrary_top_level']) {
+      assert(!serialized.includes(forbidden), forbidden);
+    }
+    return true;
+  });
+  assert.equal(calls, 1);
+  assert.equal(metadataHeader, 'enabled');
+});
+
 test('openrouter: provider metadata, not a :free suffix, is the only zero-cost authority', () => {
-  const zero = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
+  const zero = parseOpenRouterModelMetadata(openRouterMetadata('0'), OPENROUTER_TEST_MODEL, new Date(NOW));
   assert.equal(zero.verification?.status, 'VERIFIED_ZERO_COST');
   assert.equal(zero.verification?.zeroCostEligible, true);
   assert.equal(zero.inputMicrosPerMillionTokens, BigInt(0));
 
   const misleadingPaid = parseOpenRouterModelMetadata(
     openRouterMetadata('0', { completion: '0.000001' }),
-    OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+    OPENROUTER_TEST_MODEL,
     new Date(NOW),
   );
   assert.equal(misleadingPaid.verification?.status, 'PAID');
   assert.equal(misleadingPaid.verification?.zeroCostEligible, false);
 
   const misleadingUnknown = parseOpenRouterModelMetadata({
-    id: OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+    id: OPENROUTER_TEST_MODEL,
     pricing: { prompt: '0', completion: '0' },
     supported_parameters: ['structured_outputs', 'reasoning'], context_length: 164_000,
-  }, OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, new Date(NOW));
+  }, OPENROUTER_TEST_MODEL, new Date(NOW));
   assert.equal(misleadingUnknown.verification?.status, 'UNKNOWN');
-  assert.equal(effectivePricingVerificationStatus(misleadingUnknown, 'openrouter', OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL, '2026-08-07T12:00:00.000Z'), 'STALE');
+  assert.equal(effectivePricingVerificationStatus(misleadingUnknown, 'openrouter', OPENROUTER_TEST_MODEL, '2026-08-07T12:00:00.000Z'), 'STALE');
 });
 
 test('openrouter: mocked metadata verification uses the exact isolated model path and no provider execution', async () => {
@@ -584,12 +874,697 @@ test('openrouter: mocked metadata verification uses the exact isolated model pat
   }, () => new Date(NOW));
   const pricing = await verifier.verify({
     endpoint: 'https://openrouter.ai/api/v1',
-    modelId: OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+    modelId: OPENROUTER_TEST_MODEL,
     credential: 'credential-not-logged',
   });
   assert.equal(calls, 1);
-  assert.equal(url, 'https://openrouter.ai/api/v1/model/microsoft/mai-ds-r1%3Afree');
+  assert.equal(url, 'https://openrouter.ai/api/v1/model/example/catalog-fixture%3Afree');
   assert.equal(pricing.verification?.status, 'VERIFIED_ZERO_COST');
+});
+
+test('openrouter: literal metadata diagnostic sends one request and preserves the variant delimiter', async () => {
+  let calls = 0;
+  let serializedUrl = '';
+  const verifier = new OpenRouterModelMetadataVerifier(async (input) => {
+    calls += 1;
+    serializedUrl = input instanceof Request ? input.url : input.toString();
+    return response({
+      data: openRouterMetadata('0'),
+    });
+  }, () => new Date(NOW));
+  const diagnostic = await verifier.inspectLiteral({
+    endpoint: 'https://openrouter.ai/api/v1',
+    modelId: OPENROUTER_TEST_MODEL,
+    credential: 'test-secret-not-logged',
+  });
+  assert.equal(calls, 1);
+  assert.equal(diagnostic.requestCount, 1);
+  assert.equal(diagnostic.existenceStatus, 'VERIFIED');
+  assert.equal(diagnostic.logicalPath, '/model/example/catalog-fixture:free');
+  assert.equal(diagnostic.serializedPath, '/api/v1/model/example/catalog-fixture:free');
+  assert(serializedUrl.endsWith('/api/v1/model/example/catalog-fixture:free'));
+  assert(!serializedUrl.includes('%3A'));
+});
+
+test('openrouter catalog: parser records provider/model provenance and current zero prices', () => {
+  const snapshot = catalogSnapshot([catalogModel('vendor/zero-model', { canonicalModelId: 'vendor/zero-model-v1' })]);
+  assert.equal(snapshot.returnedRecordCount, 1);
+  assert.equal(snapshot.records[0]?.providerId, 'openrouter');
+  assert.equal(snapshot.records[0]?.modelId, 'vendor/zero-model');
+  assert.equal(snapshot.records[0]?.canonicalModelId, 'vendor/zero-model-v1');
+  assert.equal(snapshot.records[0]?.source, 'openrouter-models-api');
+  assert.equal(snapshot.records[0]?.fetchedAt, NOW);
+  assert.equal(snapshot.records[0]?.pricing.status, 'VERIFIED_ZERO_COST');
+  assert.equal(snapshot.records[0]?.pricing.inputUsdPerToken, '0');
+  assert.equal(snapshot.records[0]?.pricing.outputUsdPerToken, '0');
+});
+
+test('openrouter catalog: non-zero, missing, and malformed prices never qualify as free', () => {
+  const snapshot = catalogSnapshot([
+    catalogModel('vendor/paid', { pricing: { completion: '0.000001' } }),
+    catalogModel('vendor/missing', { omitPrice: 'request' }),
+    catalogModel('vendor/malformed', { pricing: { prompt: 'free' } }),
+  ]);
+  assert.equal(snapshot.records.find((record) => record.modelId === 'vendor/paid')?.pricing.status, 'PAID');
+  assert.equal(snapshot.records.find((record) => record.modelId === 'vendor/missing')?.pricing.status, 'UNKNOWN');
+  assert.equal(snapshot.records.find((record) => record.modelId === 'vendor/malformed')?.pricing.status, 'UNKNOWN');
+  const resolution = resolveDefaultFreeCatalog({ snapshot, requirements: catalogRequirements(false), now: NOW });
+  assert.equal(resolution.verifiedZeroCostRecordCount, 0);
+  assert.equal(resolution.capabilityCandidateCount, 0);
+  assert.deepEqual(resolution.shortlist, []);
+});
+
+test('openrouter catalog: a :free suffix has no authority and a zero-price slug needs no suffix', () => {
+  const snapshot = catalogSnapshot([
+    catalogModel('vendor/marketing:free', { pricing: { request: '1' } }),
+    catalogModel('vendor/provider-priced-zero'),
+  ]);
+  const resolution = resolveDefaultFreeCatalog({ snapshot, requirements: catalogRequirements(false), now: NOW });
+  assert.equal(resolution.verifiedZeroCostRecordCount, 1);
+  assert.deepEqual(resolution.shortlist.map((candidate) => candidate.modelId), ['vendor/provider-priced-zero']);
+});
+
+test('openrouter catalog: structured output and context evidence fail closed when unsupported', () => {
+  const snapshot = catalogSnapshot([
+    catalogModel('vendor/no-structured', { structuredOutput: false }),
+    catalogModel('vendor/small-context', { contextLength: 8_192 }),
+    catalogModel('vendor/compatible', { contextLength: 32_768 }),
+  ]);
+  const resolution = resolveDefaultFreeCatalog({ snapshot, requirements: catalogRequirements(false), now: NOW });
+  assert.deepEqual(resolution.shortlist.map((candidate) => candidate.modelId), ['vendor/compatible']);
+  assert.equal(resolution.shortlist[0]?.structuredOutputAdvertised, true);
+  assert.equal(resolution.shortlist[0]?.contextLengthTokens, 32_768);
+});
+
+test('openrouter catalog: reasoning is node-specific rather than a universal discovery filter', () => {
+  const snapshot = catalogSnapshot([catalogModel('vendor/no-reasoning', { reasoning: false })]);
+  const currentRequirements = catalogRequirementsFromNodePolicies(ANAMNESIS_NODE_MODEL_POLICIES);
+  assert.equal(currentRequirements.find((item) => item.nodeId === 'synthesize_identity')?.reasoningControlsRequired, true);
+  const extraction = resolveDefaultFreeCatalog({ snapshot, requirements: catalogRequirements(false), now: NOW });
+  assert.equal(extraction.capabilityCandidateCount, 1);
+  assert.equal(extraction.shortlist[0]?.reasoningAdvertised, false);
+  const synthesis = resolveDefaultFreeCatalog({ snapshot, requirements: catalogRequirements(true), now: NOW });
+  assert.equal(synthesis.capabilityCandidateCount, 0);
+});
+
+test('openrouter catalog: duplicate IDs and malformed records are excluded deterministically', () => {
+  const snapshot = catalogSnapshot([
+    catalogModel('vendor/duplicate'),
+    catalogModel('vendor/duplicate', { contextLength: 65_536 }),
+    { id: '', pricing: {} },
+    catalogModel('vendor/unique'),
+  ]);
+  assert.equal(snapshot.returnedRecordCount, 4);
+  assert.equal(snapshot.duplicateIdCount, 1);
+  assert.equal(snapshot.malformedRecordCount, 1);
+  assert.deepEqual(snapshot.records.map((record) => record.modelId), ['vendor/unique']);
+});
+
+test('openrouter catalog: empty catalog is valid and produces no automatic paid selection', () => {
+  const empty = catalogSnapshot([]);
+  const resolution = resolveDefaultFreeCatalog({ snapshot: empty, requirements: catalogRequirements(false), now: NOW });
+  assert.equal(resolution.status, 'NO_CAPABILITY_CANDIDATE');
+  assert.equal(resolution.automaticSelection, false);
+  assert.deepEqual(resolution.shortlist, []);
+});
+
+test('openrouter catalog: shortlist is deterministic, small, and uses canonical ID as tie-breaker', () => {
+  const records = ['foxtrot', 'charlie', 'echo', 'bravo', 'alpha', 'delta'].map((name) => (
+    catalogModel(`vendor/${name}`)
+  ));
+  const forward = resolveDefaultFreeCatalog({
+    snapshot: catalogSnapshot(records), requirements: catalogRequirements(false), now: NOW,
+  });
+  const reverse = resolveDefaultFreeCatalog({
+    snapshot: catalogSnapshot([...records].reverse()), requirements: catalogRequirements(false), now: NOW,
+  });
+  const expected = ['vendor/alpha', 'vendor/bravo', 'vendor/charlie', 'vendor/delta', 'vendor/echo'];
+  assert.deepEqual(forward.shortlist.map((candidate) => candidate.canonicalModelId), expected);
+  assert.deepEqual(reverse.shortlist.map((candidate) => candidate.canonicalModelId), expected);
+  assert.equal(forward.capabilityCandidateCount, 6);
+});
+
+test('openrouter catalog: discovery uses one unauthenticated catalog GET and never fans out per model', async () => {
+  let calls = 0;
+  let requestedPath = '';
+  let authorizationPresent = false;
+  const client = new OpenRouterModelCatalogClient(async (input) => {
+    calls += 1;
+    const request = input as Request;
+    requestedPath = new URL(request.url).pathname;
+    authorizationPresent = request.headers.has('authorization');
+    return response({ data: [catalogModel('vendor/one'), catalogModel('vendor/two')] });
+  }, () => new Date(NOW), () => 100, 60_000);
+  const fetched = await client.fetchCatalog({ endpoint: 'https://openrouter.ai/api/v1' });
+  assert.equal(fetched.ok, true);
+  assert.equal(calls, 1);
+  assert.equal(requestedPath, '/api/v1/models');
+  assert.equal(authorizationPresent, false);
+  assert.equal(fetched.diagnostic.requestCount, 1);
+  assert.equal(fetched.diagnostic.incrementalCostUsd, '0');
+});
+
+test('openrouter catalog: scoped cache replacement follows catalog changes without a release', async () => {
+  const repository = new InMemoryModelGatewayRepository();
+  const first = catalogSnapshot([catalogModel('vendor/first')]);
+  const second = catalogSnapshot([catalogModel('vendor/second')]);
+  await repository.saveCatalogSnapshot(SCOPE, first);
+  assert.equal((await repository.getCatalogSnapshot(SCOPE, 'openrouter'))?.records[0]?.modelId, 'vendor/first');
+  await repository.saveCatalogSnapshot(SCOPE, second);
+  const replaced = await repository.getCatalogSnapshot(SCOPE, 'openrouter');
+  assert.equal(replaced?.records[0]?.modelId, 'vendor/second');
+  assert.equal(replaced?.records.some((record) => record.modelId === 'vendor/first'), false);
+  assert.equal(await repository.getCatalogSnapshot({ tenantId: 'other', userId: SCOPE.userId }, 'openrouter'), undefined);
+});
+
+test('openrouter catalog: discovery service persists one fresh snapshot without credential access or validation', async () => {
+  const repository = new InMemoryModelGatewayRepository();
+  await repository.save(openRouterConfiguration({ state: 'unknown', currency: 'USD' }));
+  let calls = 0;
+  const client = new OpenRouterModelCatalogClient(async () => {
+    calls += 1;
+    return response({ data: [catalogModel('vendor/discovered')] });
+  }, () => new Date(NOW), () => 10, 60_000);
+  const service = new OpenRouterCatalogDiscoveryService(
+    repository,
+    new DefaultModelProviderRegistry(),
+    repository,
+    client,
+    () => NOW,
+  );
+  const result = await service.discover(SCOPE, catalogRequirements(false));
+  assert.equal(result.ok, true);
+  assert.equal(calls, 1);
+  assert.equal(result.ok && result.resolution.shortlist[0]?.modelId, 'vendor/discovered');
+  assert.equal((await repository.getCatalogSnapshot(SCOPE, 'openrouter'))?.source, 'openrouter-models-api');
+});
+
+test('request-shape pricing: global pricing remains descriptive while unused SKUs do not disqualify this text request', () => {
+  const route = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing({ image: '0.25', audio: '0.5', web_search: '1' }),
+    supports_implicit_caching: false,
+  }));
+  assert.equal(route.globalPricingClassification, 'KNOWN_NON_ZERO_DIMENSIONS');
+  assert.equal(route.executionCostEligibility, 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST');
+  for (const dimension of ['image', 'audio', 'web_search', 'tools']) {
+    assert.equal(route.priceDimensions.find((item) => item.dimension === dimension)?.state, 'NON_BILLABLE_FOR_THIS_ROUTE');
+  }
+});
+
+test('request-shape pricing: optional OpenRouter request price absence means no declared fixed charge', () => {
+  const pricing = zeroRoutePricing();
+  delete pricing.request;
+  const route = evaluatedEndpoint(endpointRoute({ pricing, supports_implicit_caching: false }));
+  assert.equal(route.priceDimensions.find((item) => item.dimension === 'request')?.state, 'NO_DECLARED_CHARGE');
+  assert.equal(route.priceDimensions.find((item) => item.dimension === 'input_cache_read')?.state, 'NON_BILLABLE_FOR_THIS_ROUTE');
+  assert.equal(route.executionCostEligibility, 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST');
+  assert.equal(route.globalPricingClassification, 'ALL_DECLARED_PRICES_ZERO');
+});
+
+test('request-shape pricing: missing-field semantics do not generalize across providers', () => {
+  assert.equal(interpretAbsentOptionalRequestPrice('openrouter').state, 'NO_DECLARED_CHARGE');
+  assert.equal(interpretAbsentOptionalRequestPrice('custom-openai-compatible').state, 'UNKNOWN');
+});
+
+test('request-shape pricing: explicit request zero is free and an explicit fixed fee is paid', () => {
+  const zero = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing({ request: '0' }), supports_implicit_caching: false,
+  }));
+  const paid = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing({ request: '0.001' }), supports_implicit_caching: false,
+  }));
+  assert.equal(zero.priceDimensions.find((item) => item.dimension === 'request')?.state, 'ZERO');
+  assert.equal(zero.executionCostEligibility, 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST');
+  assert.equal(paid.priceDimensions.find((item) => item.dimension === 'request')?.state, 'PAID');
+  assert.equal(paid.executionCostEligibility, 'PAID_FOR_ANAMNESIS_REQUEST');
+});
+
+test('request-shape pricing: discount is a modifier for absent, zero, fractional, and full values', () => {
+  const cases = [
+    { discount: undefined, modifier: 'ABSENT', expected: 'PAID_FOR_ANAMNESIS_REQUEST' },
+    { discount: '0', modifier: 'APPLIED', expected: 'PAID_FOR_ANAMNESIS_REQUEST' },
+    { discount: '0.25', modifier: 'APPLIED', expected: 'PAID_FOR_ANAMNESIS_REQUEST' },
+    { discount: '1', modifier: 'APPLIED', expected: 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST' },
+  ] as const;
+  for (const item of cases) {
+    const pricing = zeroRoutePricing({ prompt: '0.000001' });
+    if (item.discount !== undefined) pricing.discount = item.discount;
+    const route = evaluatedEndpoint(endpointRoute({ pricing, supports_implicit_caching: false }));
+    assert.equal(route.pricingModifiers[0]?.state, item.modifier);
+    assert.equal(route.executionCostEligibility, item.expected);
+    assert.equal(route.priceDimensions.some((dimension) => dimension.dimension === 'discount'), false);
+  }
+});
+
+test('request-shape pricing: zero base prices remain zero under a fractional discount', () => {
+  const route = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing({ discount: '0.42' }), supports_implicit_caching: false,
+  }));
+  assert.equal(route.pricingModifiers[0]?.state, 'APPLIED');
+  assert.equal(route.priceDimensions.find((item) => item.dimension === 'prompt')?.state, 'ZERO');
+  assert.equal(route.priceDimensions.find((item) => item.dimension === 'completion')?.state, 'ZERO');
+  assert.equal(route.executionCostEligibility, 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST');
+});
+
+test('request-shape pricing: separate reasoning is charged once, otherwise it is included in completion', () => {
+  const separate = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing({ internal_reasoning: '0.000002' }),
+    supports_implicit_caching: false,
+  }));
+  assert.equal(separate.priceDimensions.find((item) => item.dimension === 'internal_reasoning')?.state, 'PAID');
+  assert.equal(separate.executionCostEligibility, 'PAID_FOR_ANAMNESIS_REQUEST');
+  const included = evaluatedEndpoint(endpointRoute({ pricing: zeroRoutePricing(), supports_implicit_caching: false }));
+  assert.equal(included.priceDimensions.find((item) => item.dimension === 'internal_reasoning')?.state, 'INCLUDED_IN_COMPLETION');
+  assert.equal(included.executionCostEligibility, 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST');
+});
+
+test('request-shape pricing: fixed request fees and reachable cache charges prevent zero-cost eligibility', () => {
+  const fixed = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing({ request: '0.001' }), supports_implicit_caching: false,
+  }));
+  assert.equal(fixed.priceDimensions.find((item) => item.dimension === 'request')?.state, 'PAID');
+  const cached = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing({ input_cache_read: '0.000001', input_cache_write: '0' }),
+    supports_implicit_caching: true,
+  }));
+  assert.equal(cached.priceDimensions.find((item) => item.dimension === 'input_cache_read')?.state, 'PAID');
+  const unknownCache = evaluatedEndpoint(endpointRoute({ pricing: zeroRoutePricing(), supports_implicit_caching: true }));
+  assert.equal(unknownCache.priceDimensions.find((item) => item.dimension === 'input_cache_read')?.state, 'UNKNOWN');
+});
+
+test('request-shape pricing: conditional tiers are evaluated and opaque overrides fail closed', () => {
+  const tiered = evaluatedEndpoint(endpointRoute({
+    pricing: [
+      zeroRoutePricing(),
+      { ...zeroRoutePricing(), min_context: 2_000, completion: '0.000001' },
+    ],
+    supports_implicit_caching: false,
+  }));
+  assert.equal(tiered.applicableOverrides[0]?.status, 'APPLICABLE');
+  assert.equal(tiered.executionCostEligibility, 'PAID_FOR_ANAMNESIS_REQUEST');
+  const opaque = evaluatedEndpoint(endpointRoute({
+    pricing: zeroRoutePricing(), supports_implicit_caching: false, conditional_pricing: { region: 'variable' },
+  }));
+  assert.equal(opaque.applicableOverrides[0]?.status, 'UNKNOWN_APPLICABILITY');
+  assert.equal(opaque.executionCostEligibility, 'UNKNOWN_COST_FOR_ANAMNESIS_REQUEST');
+});
+
+test('request-shape resolver: exact local filters and canonical-ID ordering deterministically select one non-unavailable candidate', () => {
+  const snapshot = catalogSnapshot([
+    catalogModel('vendor/zeta', { reasoning: true, pricing: { request: '2' } }),
+    catalogModel('vendor/alpha', { reasoning: true, pricing: { request: '7' } }),
+    catalogModel('microsoft/mai-ds-r1:free', { reasoning: true }),
+    catalogModel('vendor/no-reasoning'),
+  ]);
+  const selected = selectRequestShapeCandidate({ snapshot, now: NOW });
+  assert.equal(selected.selected.modelId, 'vendor/alpha');
+  assert.equal(selected.eligibleRecordCount, 2);
+  assert.equal(selected.selected.deterministicReason, 'canonical_model_id_ascending');
+  assert.equal(selected.providerRequests, 0);
+});
+
+test('request-shape routes: cost, capability, privacy, and readiness stay independent across multiple providers', () => {
+  const observation = endpointObservation([
+    endpointRoute({ provider_name: 'private-free', pricing: zeroRoutePricing(), supports_implicit_caching: false }),
+    endpointRoute({ provider_name: 'collecting-free', pricing: zeroRoutePricing(), supports_implicit_caching: false, data_collection: 'allow' }),
+    endpointRoute({
+      provider_name: 'incapable-free', pricing: zeroRoutePricing(), supports_implicit_caching: false,
+      supported_parameters: ['max_tokens', 'reasoning'],
+    }),
+  ]);
+  assert.equal(observation.endpointCount, 3);
+  assert.deepEqual(observation.routeProviders, ['collecting-free', 'incapable-free', 'private-free']);
+  assert.equal(observation.routes[0]?.routeValidationStatus, 'ROUTE_VALIDATION_CANDIDATE');
+  assert.equal(observation.routes[1]?.executionCostEligibility, 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST');
+  assert.equal(observation.routes[1]?.privacyStatus, 'INELIGIBLE');
+  assert.equal(observation.routes[2]?.executionCostEligibility, 'VERIFIED_ZERO_COST_FOR_ANAMNESIS_REQUEST');
+  assert.equal(observation.routes[2]?.capabilityStatus, 'INELIGIBLE');
+  assert.equal(observation.routeValidationCandidateCount, 1);
+});
+
+test('request-shape routes: legacy persisted pricing is re-evaluated and the canonical provider tag is pinned ascending', () => {
+  const current = endpointObservation([
+    endpointRoute({ provider_name: 'Google AI Studio', tag: 'google-ai-studio', data_collection: undefined, pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false }),
+    endpointRoute({ provider_name: 'Darkbloom', tag: 'darkbloom', data_collection: undefined, pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false }),
+  ]);
+  const legacy = structuredClone(current);
+  for (const route of legacy.routes) {
+    const request = route.priceDimensions.find((dimension) => dimension.dimension === 'request');
+    if (request) request.state = 'UNKNOWN';
+    route.priceDimensions.push({
+      dimension: 'discount', state: 'UNKNOWN', provenance: 'legacy-parser', detail: 'Legacy modifier handling.',
+    });
+    route.pricingModifiers = [];
+    route.executionCostEligibility = 'UNKNOWN_COST_FOR_ANAMNESIS_REQUEST';
+    route.routeValidationStatus = 'NOT_ELIGIBLE';
+  }
+  const corrected = reevaluatePersistedOpenRouterObservation(legacy, '2026-08-05T12:01:00.000Z');
+  assert.equal(corrected.verifiedZeroCostRouteCount, 2);
+  assert(corrected.routes.every((route) => route.privacyStatus === 'UNKNOWN'));
+  assert(corrected.routes.every((route) => route.routeValidationStatus === 'ROUTE_VALIDATION_CANDIDATE'));
+  const pin = pinOpenRouterRouteDeterministically(corrected, '2026-08-05T12:02:00.000Z');
+  assert.equal(pin.providerTag, 'darkbloom');
+  assert.deepEqual(pin.requestControls, {
+    only: ['darkbloom'], allow_fallbacks: false, require_parameters: true,
+    data_collection: 'deny', zdr: true,
+    max_price: { prompt: 0, completion: 0, request: 0 },
+  });
+});
+
+test('request-shape route evidence remains isolated by tenant, user, provider, model, and request shape', async () => {
+  const repository = new InMemoryModelGatewayRepository();
+  const observation = endpointObservation([endpointRoute({ supports_implicit_caching: false })]);
+  await repository.saveRouteObservation(observation);
+  const lookup = {
+    ...SCOPE,
+    providerId: 'openrouter' as const,
+    modelId: observation.requestedModelId,
+    requestShapeId: observation.requestShape.id,
+  };
+  assert.equal((await repository.getLatestRouteObservation(lookup))?.endpointCount, 1);
+  assert.equal(await repository.getLatestRouteObservation({ ...lookup, tenantId: 'other-tenant' }), undefined);
+  assert.equal(await repository.getLatestRouteObservation({ ...lookup, userId: 'other-user' }), undefined);
+  assert.equal(await repository.getLatestRouteObservation({ ...lookup, modelId: 'vendor/other-model' }), undefined);
+});
+
+test('request-shape controlled probe uses one pinned zero-price request and persists authoritative usage cost provenance', async () => {
+  clearSessionSecretsForTests();
+  const repository = new InMemoryModelGatewayRepository();
+  const vault = new ServerSecretVault(repository);
+  const modelId = 'vendor/request-shape-fixture';
+  const configurationValue = openRouterConfiguration({ state: 'unknown', currency: 'USD' }, {}, modelId);
+  await repository.save(configurationValue);
+  await vault.store({
+    scope: SCOPE, providerId: 'openrouter', credentialId: configurationValue.credentialId,
+    secret: 'synthetic-never-log-this-key', storageMode: 'session', now: NOW,
+  });
+  const persisted = endpointObservation([
+    endpointRoute({
+      provider_name: 'Google AI Studio', tag: 'google-ai-studio', data_collection: undefined,
+      pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false,
+    }),
+    endpointRoute({
+      provider_name: 'Darkbloom', tag: 'darkbloom', data_collection: undefined,
+      pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false,
+    }),
+  ]);
+  await repository.saveRouteObservation(persisted);
+  let providerCalls = 0;
+  let requestBody: JsonObject = {};
+  const providers = new DefaultModelProviderRegistry([
+    new OpenAICompatibleAdapter(async (_input, init) => {
+      providerCalls += 1;
+      requestBody = JSON.parse(String(init?.body)) as JsonObject;
+      return response({
+        id: 'controlled-probe-1', model: modelId, provider: 'Darkbloom',
+        choices: [{ message: { content: '{"probe":"ok"}' }, finish_reason: 'stop', native_finish_reason: 'stop' }],
+        usage: {
+          prompt_tokens: 11, completion_tokens: 4, total_tokens: 15,
+          completion_tokens_details: { reasoning_tokens: 2 },
+          cost: '0', cost_details: { upstream_inference_cost: '0' },
+        },
+      });
+    }),
+  ]);
+  let clock = 100;
+  const service = new RequestShapeZeroCostValidationService(
+    repository, providers, vault, repository, repository,
+    new OpenRouterEndpointMetadataClient(async () => { throw new Error('metadata must not be called'); }),
+    () => '2026-08-05T12:05:00.000Z',
+    () => (clock += 25),
+  );
+  const corrected = await service.reevaluateAndPinPersistedRoute(SCOPE, modelId);
+  assert.equal(corrected.pinnedRoute?.providerTag, 'darkbloom');
+  assert.equal(providerCalls, 0);
+  const probe = await service.probePinnedPersistedRoute(SCOPE, modelId);
+  assert.equal(providerCalls, 1);
+  assert.equal(probe.status, 'PASSED_ZERO_COST');
+  assert.equal(probe.usage.costUsd, '0');
+  assert.equal(probe.usage.costProvenance, 'openrouter-response.usage.cost');
+  assert.equal(probe.usage.upstreamInferenceCostUsd, '0');
+  assert.equal(probe.pinnedProviderTag, 'darkbloom');
+  assert.equal(probe.routeMatched, true);
+  assert.equal(probe.privacyRoutingStatus, 'ENFORCED_AND_ACCEPTED');
+  assert.deepEqual(requestBody.provider, corrected.pinnedRoute?.requestControls);
+  assert(!JSON.stringify(probe).includes('synthetic-never-log-this-key'));
+  assert.equal((await repository.getLatestRouteObservation({
+    ...SCOPE, providerId: 'openrouter', modelId, requestShapeId: SYNTHETIC_ANAMNESIS_REQUEST_SHAPE.id,
+  }))?.capabilityProbe?.status, 'PASSED_ZERO_COST');
+});
+
+test('request-shape max_tokens compatibility probe preserves one request and classifies unchanged attempt zero', async () => {
+  clearSessionSecretsForTests();
+  const repository = new InMemoryModelGatewayRepository();
+  const vault = new ServerSecretVault(repository);
+  const modelId = 'vendor/request-shape-fixture';
+  const configurationValue = openRouterConfiguration({ state: 'unknown', currency: 'USD' }, {}, modelId);
+  await repository.save(configurationValue);
+  await vault.store({
+    scope: SCOPE, providerId: 'openrouter', credentialId: configurationValue.credentialId,
+    secret: 'synthetic-diagnostic-key', storageMode: 'session', now: NOW,
+  });
+  await repository.saveRouteObservation(endpointObservation([
+    endpointRoute({
+      provider_name: 'Darkbloom', tag: 'darkbloom', data_collection: undefined,
+      pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false,
+    }),
+  ]));
+  let providerCalls = 0;
+  let diagnosticBody: JsonObject = {};
+  const providers = new DefaultModelProviderRegistry([
+    new OpenAICompatibleAdapter(async (_input, init) => {
+      providerCalls += 1;
+      diagnosticBody = JSON.parse(String(init?.body)) as JsonObject;
+      return new Response(JSON.stringify({
+        error: { code: 404, message: 'No allowed providers are available for the selected model' },
+        openrouter_metadata: {
+          requested: modelId, strategy: 'direct', attempt: 0,
+          endpoints: { total: 1, available: [{ provider: 'Darkbloom', model: modelId, selected: false }] },
+          pipeline: [{ type: 'routing', name: 'provider-filter', data: { constraint: 'zdr', action: 'rejected' } }],
+        },
+      }), { status: 404, headers: { 'content-type': 'application/json', 'x-generation-id': 'gen-filtered-1' } });
+    }),
+  ]);
+  const service = new RequestShapeZeroCostValidationService(
+    repository, providers, vault, repository, repository,
+    new OpenRouterEndpointMetadataClient(async () => { throw new Error('metadata must not be called'); }),
+    () => '2026-08-05T12:06:00.000Z',
+  );
+  await service.reevaluateAndPinPersistedRoute(SCOPE, modelId);
+  const probe = await service.probePinnedPersistedRouteWithMaxTokensCompatibility(SCOPE, modelId);
+  assert.equal(providerCalls, 1);
+  assert.equal(diagnosticBody.max_tokens, 128);
+  assert(!('max_completion_tokens' in diagnosticBody));
+  assert.equal(probe.status, 'FAILED');
+  assert.equal(probe.failureClassification, 'ROUTER_FILTERED_BEFORE_PROVIDER');
+  assert.equal(probe.routerAttempt, 0);
+  assert.equal(probe.darkbloomAttempted, false);
+  assert.deepEqual(probe.routingConstraintEvidence, ['ZDR', 'provider.only']);
+  assert.equal(probe.generationId, 'gen-filtered-1');
+  assert.equal(probe.costStatus, 'COST_NOT_REPORTED_NO_SUCCESSFUL_INFERENCE_OBSERVED');
+  assert.equal(probe.providerRequestCount, 1);
+  assert.equal(probe.retries, 0);
+  assert.deepEqual(probe.diagnosticCompatibilityOverride, {
+    outputTokenField: 'max_tokens', maximumOutputTokens: 128, scopedToProbe: true,
+  });
+  assert.equal(probe.diagnosticConclusion, 'MAX_TOKEN_PARAMETER_NAME_NOT_SUFFICIENT_TO_EXPLAIN_FILTERING');
+});
+
+test('request-shape synthetic no-ZDR probe preserves all other controls and records routed zero-cost success', async () => {
+  clearSessionSecretsForTests();
+  const repository = new InMemoryModelGatewayRepository();
+  const vault = new ServerSecretVault(repository);
+  const modelId = 'vendor/request-shape-fixture';
+  const configurationValue = openRouterConfiguration({ state: 'unknown', currency: 'USD' }, {}, modelId);
+  await repository.save(configurationValue);
+  await vault.store({
+    scope: SCOPE, providerId: 'openrouter', credentialId: configurationValue.credentialId,
+    secret: 'synthetic-no-zdr-key', storageMode: 'session', now: NOW,
+  });
+  await repository.saveRouteObservation(endpointObservation([
+    endpointRoute({
+      provider_name: 'Darkbloom', tag: 'darkbloom', data_collection: undefined,
+      pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false,
+    }),
+  ]));
+  let providerCalls = 0;
+  let diagnosticBody: JsonObject = {};
+  const providers = new DefaultModelProviderRegistry([
+    new OpenAICompatibleAdapter(async (_input, init) => {
+      providerCalls += 1;
+      diagnosticBody = JSON.parse(String(init?.body)) as JsonObject;
+      return response({
+        id: 'controlled-no-zdr-1', model: modelId, provider: 'Darkbloom',
+        openrouter_metadata: {
+          requested: modelId, strategy: 'direct', attempt: 1,
+          endpoints: { total: 1, available: [{ provider: 'Darkbloom', model: modelId, selected: true }] },
+          attempts: [{ provider: 'Darkbloom', model: modelId, status: 200 }],
+          data_collection: 'deny',
+        },
+        choices: [{ message: { content: '{"probe":"ok"}' }, finish_reason: 'stop', native_finish_reason: 'stop' }],
+        usage: {
+          prompt_tokens: 12, completion_tokens: 5, total_tokens: 17,
+          completion_tokens_details: { reasoning_tokens: 2 },
+          cost: '0', cost_details: { upstream_inference_cost: '0' },
+        },
+      });
+    }),
+  ]);
+  const service = new RequestShapeZeroCostValidationService(
+    repository, providers, vault, repository, repository,
+    new OpenRouterEndpointMetadataClient(async () => { throw new Error('metadata must not be called'); }),
+    () => '2026-08-09T18:30:00.000Z',
+  );
+  await service.reevaluateAndPinPersistedRoute(SCOPE, modelId);
+  const probe = await service.probePinnedPersistedRouteWithMaxTokensWithoutZdr(SCOPE, modelId);
+  const provider = diagnosticBody.provider as JsonObject;
+  assert.equal(providerCalls, 1);
+  assert.equal(diagnosticBody.max_tokens, 128);
+  assert(!('max_completion_tokens' in diagnosticBody));
+  assert.deepEqual(provider.only, ['darkbloom']);
+  assert.equal(provider.allow_fallbacks, false);
+  assert.equal(provider.require_parameters, true);
+  assert.equal(provider.data_collection, 'deny');
+  assert(!('zdr' in provider));
+  assert.deepEqual(provider.max_price, { prompt: 0, completion: 0, request: 0 });
+  assert.deepEqual(diagnosticBody.reasoning, { effort: 'low' });
+  assert.equal(probe.status, 'PASSED_ZERO_COST');
+  assert.equal(probe.routerAttempt, 1);
+  assert.equal(probe.darkbloomAttempted, true);
+  assert.equal(probe.routeMatched, true);
+  assert.equal(probe.structuredOutputValid, true);
+  assert.equal(probe.usage.costUsd, '0');
+  assert.equal(probe.usage.upstreamInferenceCostUsd, '0');
+  assert.equal(probe.privacyRoutingStatus, 'DATA_COLLECTION_DENY_ACCEPTED_ZDR_NOT_REQUIRED_SYNTHETIC_ONLY');
+  assert.deepEqual(probe.diagnosticCompatibilityOverride, {
+    outputTokenField: 'max_tokens', maximumOutputTokens: 128, scopedToProbe: true,
+  });
+  assert.deepEqual(probe.diagnosticPrivacyOverride, {
+    omittedRequestField: 'provider.zdr', dataCollection: 'deny', syntheticFixtureOnly: true,
+  });
+  assert.equal(probe.diagnosticConclusion, 'ZDR_WAS_A_BLOCKING_ROUTING_CONSTRAINT');
+  assert.equal(probe.providerRequestCount, 1);
+  assert.equal(probe.retries, 0);
+  assert.equal(probe.fallbackUsed, false);
+  assert(!JSON.stringify(probe).includes('synthetic-no-zdr-key'));
+});
+
+test('adapter rejects no-ZDR compatibility outside the exact synthetic fixture before transport', async () => {
+  let providerCalls = 0;
+  const adapter = new OpenAICompatibleAdapter(async () => {
+    providerCalls += 1;
+    return response({});
+  });
+  const request = invocation('openrouter');
+  request.openRouterDiagnosticCompatibility = { omitZdr: true };
+  await assert.rejects(adapter.invoke(request), code('MODEL_SECURITY'));
+  assert.equal(providerCalls, 0);
+});
+
+test('request-shape local audit reconstructs the exact sanitized request and scopes supported_parameters correctly', async () => {
+  const repository = new InMemoryModelGatewayRepository();
+  const modelId = 'vendor/request-shape-fixture';
+  await repository.save(openRouterConfiguration({ state: 'unknown', currency: 'USD' }, {}, modelId));
+  await repository.saveRouteObservation(endpointObservation([
+    endpointRoute({
+      provider_name: 'Darkbloom', tag: 'darkbloom', data_collection: undefined,
+      supported_parameters: ['response_format', 'max_tokens', 'reasoning'],
+      pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false,
+    }),
+    endpointRoute({
+      provider_name: 'Google AI Studio', tag: 'google-ai-studio', data_collection: undefined,
+      supported_parameters: ['response_format', 'max_tokens', 'reasoning'],
+      pricing: { prompt: '0', completion: '0', discount: '0.3' }, supports_implicit_caching: false,
+    }),
+  ]));
+  let metadataCalls = 0;
+  const service = new RequestShapeZeroCostValidationService(
+    repository,
+    new DefaultModelProviderRegistry(),
+    new ServerSecretVault(repository),
+    repository,
+    repository,
+    new OpenRouterEndpointMetadataClient(async () => {
+      metadataCalls += 1;
+      throw new Error('metadata must not be called');
+    }),
+    () => '2026-08-05T12:07:00.000Z',
+  );
+  await service.reevaluateAndPinPersistedRoute(SCOPE, modelId);
+  const audit = await service.auditPinnedRequestLocally(SCOPE, modelId);
+  assert.equal(metadataCalls, 0);
+  assert.equal(audit.providerRequests, 0);
+  assert.equal(audit.pinnedProviderTag, 'darkbloom');
+  assert.equal(audit.headers.authorization, 'Bearer [REDACTED]');
+  assert.equal(audit.headers['X-OpenRouter-Metadata'], 'enabled');
+  assert.equal(audit.sanitizedBody.max_completion_tokens, 128);
+  assert(!('max_tokens' in audit.sanitizedBody));
+  assert.deepEqual(audit.sanitizedBody.reasoning, { effort: 'low' });
+  assert(isRecord(audit.sanitizedBody.response_format));
+  assert(isRecord(audit.sanitizedBody.provider));
+  assert.deepEqual(audit.sanitizedBody.provider, {
+    only: ['darkbloom'], allow_fallbacks: false, require_parameters: true,
+    data_collection: 'deny', zdr: true,
+    max_price: { prompt: 0, completion: 0, request: 0 },
+  });
+  assert.equal(audit.parameterInventory.find((item) => item.field === 'reasoning')?.optionalForProbe, true);
+  assert.equal(audit.parameterInventory.some((item) => item.field === 'temperature'), false);
+  const responseFormat = audit.supportMatrix.find((item) => item.requirement === 'response_format');
+  assert.equal(responseFormat?.darkbloom, 'SUPPORTED');
+  assert.equal(responseFormat?.canExplainAttemptZero, false);
+  const maximumOutput = audit.supportMatrix.find((item) => item.requirement === 'max_completion_tokens');
+  assert.equal(maximumOutput?.darkbloom, 'UNKNOWN');
+  assert.equal(maximumOutput?.googleAiStudio, 'UNKNOWN');
+  assert.equal(maximumOutput?.plausibility, 'HIGH');
+  assert.equal(audit.supportMatrix.find((item) => item.requirement === 'temperature')?.darkbloom, 'NOT_APPLICABLE');
+  assert.equal(audit.routerControls.find((item) => item.field === 'provider.require_parameters')?.persistedCompatibility, 'NOT_APPLICABLE');
+  assert.equal(audit.routerControls.find((item) => item.field === 'provider.zdr')?.persistedCompatibility, 'UNKNOWN');
+  assert.equal(audit.strongestCandidate.requirement, 'max_completion_tokens');
+  assert.deepEqual(audit.proposedExperiment, {
+    independentVariable: 'max_completion_tokens_field_name',
+    currentValue: 'max_completion_tokens',
+    proposedValue: 'max_tokens',
+    changesPrivacy: false,
+    changesZeroPriceGuard: false,
+    changesFallback: false,
+    executeNow: false,
+    rationale: 'Change only the output-limit field name to the exact name advertised by both endpoints while preserving the 128-token limit and every router/privacy/cost control.',
+  });
+  assert(!JSON.stringify(audit).includes('Dato contra relato'));
+});
+
+test('request-shape endpoint discovery: one mocked GET preserves colon, has no body or retry, and performs no inference', async () => {
+  let calls = 0;
+  let method = '';
+  let body: BodyInit | null | undefined;
+  let path = '';
+  const selection = selectRequestShapeCandidate({
+    snapshot: catalogSnapshot([catalogModel('vendor/fixture:free', { reasoning: true })]), now: NOW,
+  });
+  const client = new OpenRouterEndpointMetadataClient(async (input) => {
+    calls += 1;
+    const request = input as Request;
+    method = request.method;
+    body = request.body;
+    path = new URL(request.url).pathname;
+    return response({ data: { id: 'vendor/fixture:free', endpoints: [endpointRoute({ supports_implicit_caching: false })] } });
+  }, () => new Date(NOW), () => 10);
+  const result = await client.fetchEndpoints({
+    scope: { ...SCOPE, roles: ['profile_owner'] } as CredentialScope,
+    endpoint: 'https://openrouter.ai/api/v1',
+    selection,
+    credential: 'synthetic-not-a-real-credential',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(calls, 1);
+  assert.equal(method, 'GET');
+  assert.equal(body, null);
+  assert.equal(path, '/api/v1/models/vendor/fixture:free/endpoints');
+  assert(!path.includes('%3A'));
+  assert.equal(result.diagnostic.requestCount, 1);
+  assert.equal(result.diagnostic.incrementalCostUsd, '0');
+  assert(!JSON.stringify(result).includes('synthetic-not-a-real-credential'));
+  assert(result.ok && !('roles' in result.observation));
 });
 
 test('adapters: OpenAI Responses uses native protocol shape', async () => {
@@ -1100,6 +2075,39 @@ async function gatewayHarness(
   return { adapter, providers, registry, repository, vault, configuration: config, gateway };
 }
 
+function configurationServiceHarness(cipher?: Aes256GcmCipher) {
+  const repository = new InMemoryModelGatewayRepository();
+  const providers = new DefaultModelProviderRegistry();
+  const capabilities = new DefaultModelCapabilityRegistry();
+  const vault = new ServerSecretVault(repository, cipher);
+  const service = new ModelConfigurationService(
+    repository,
+    vault,
+    providers,
+    capabilities,
+    new DefaultModelCapabilityProbe(providers, () => new Date(NOW)),
+    () => NOW,
+  );
+  return { repository, providers, capabilities, vault, service };
+}
+
+function saveOpenRouterConfiguration(
+  service: ModelConfigurationService,
+  credentialId: string,
+  modelId = 'google/gemma-4-26b-a4b-it:free',
+) {
+  return service.saveConfiguration({
+    scope: SCOPE,
+    providerId: 'openrouter',
+    credentialId,
+    modelId,
+    reasoningLevel: 'economy',
+    perRunSpendingLimitMicros: BigInt(0),
+    pricing: { state: 'unknown', currency: 'USD' },
+    fallback: disabledFallback(),
+  });
+}
+
 class ScriptedAdapter implements ModelProviderAdapter {
   readonly protocol = 'openai-compatible' as const;
   readonly calls: Array<ModelInvocationRequest<unknown>> = [];
@@ -1184,16 +2192,117 @@ function invocation(providerId: ModelProviderId = 'custom-openai-compatible'): M
   };
 }
 
+function controlledSyntheticOpenRouterProbeInvocation(): ModelInvocationRequest<{ value: string }> {
+  const request = invocation('openrouter');
+  request.runId = 'p3-ai-002a-pinned-zero-cost-probe';
+  request.nodeId = 'p3-ai-002a-capability-probe';
+  request.profileId = 'synthetic-no-profile-data';
+  request.prompt = {
+    ...request.prompt,
+    untrustedData: { syntheticProbe: true, expected: 'ok', privateProfileData: false },
+    contextSelection: {
+      policyId: 'p3-ai-001-capability-probe-v1',
+      includedRecordCounts: { syntheticRecords: 1 },
+      excludesOtherProfiles: true,
+      excludesSecrets: true,
+    },
+  };
+  return request;
+}
+
 function raw(value: unknown): RawModelResult { return { text: JSON.stringify(value), usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } }; }
-function response(value: unknown) { return new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } }); }
+function response(value: unknown, status = 200) {
+  return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+}
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
 function keyring(byte: number) { return { current: { id: `key-${byte}`, key: new Uint8Array(32).fill(byte) }, previous: [] }; }
 function code(expected: string) { return (error: unknown) => error instanceof GraphKernelError && error.code === expected; }
 
+type CatalogPriceField = 'prompt' | 'completion' | 'request' | 'internal_reasoning' | 'input_cache_read' | 'input_cache_write';
+
+function catalogModel(
+  modelId: string,
+  options: {
+    canonicalModelId?: string;
+    contextLength?: number;
+    structuredOutput?: boolean;
+    reasoning?: boolean;
+    pricing?: Partial<Record<CatalogPriceField, string>>;
+    omitPrice?: CatalogPriceField;
+  } = {},
+) {
+  const pricing: Record<CatalogPriceField, string> = {
+    prompt: '0', completion: '0', request: '0', internal_reasoning: '0',
+    input_cache_read: '0', input_cache_write: '0', ...options.pricing,
+  };
+  if (options.omitPrice) delete (pricing as Partial<Record<CatalogPriceField, string>>)[options.omitPrice];
+  const supportedParameters = ['max_tokens'];
+  if (options.structuredOutput !== false) supportedParameters.push('response_format', 'structured_outputs');
+  if (options.reasoning === true) supportedParameters.push('reasoning', 'include_reasoning');
+  return {
+    id: modelId,
+    canonical_slug: options.canonicalModelId ?? modelId,
+    context_length: options.contextLength ?? 32_768,
+    architecture: { input_modalities: ['text'], output_modalities: ['text'], modality: 'text->text' },
+    pricing,
+    supported_parameters: supportedParameters,
+    reasoning: { supported_efforts: options.reasoning === true ? ['low', 'medium', 'high'] : [] },
+    top_provider: { max_completion_tokens: 8_192 },
+  };
+}
+
+function catalogSnapshot(records: unknown[], validityMs = 60_000): OpenRouterCatalogSnapshot {
+  return parseOpenRouterModelCatalog({ data: records }, { fetchedAt: new Date(NOW), validityMs });
+}
+
+function catalogRequirements(reasoningControlsRequired: boolean) {
+  return [{
+    nodeId: reasoningControlsRequired ? 'identity_synthesis' : 'answer_interpretation',
+    minimumContextTokens: 16_384,
+    maximumOutputTokens: 5_000,
+    structuredOutputRequired: true,
+    reasoningControlsRequired,
+  }];
+}
+
+function zeroRoutePricing(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { prompt: '0', completion: '0', request: '0', ...overrides };
+}
+
+function endpointRoute(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    provider_name: 'private-free',
+    model_id: 'vendor/request-shape-fixture',
+    name: 'synthetic-route',
+    status: 0,
+    context_length: 32_768,
+    max_completion_tokens: 8_192,
+    supported_parameters: ['response_format', 'max_tokens', 'reasoning'],
+    pricing: zeroRoutePricing(),
+    data_collection: 'deny',
+    ...overrides,
+  };
+}
+
+function endpointObservation(endpoints: unknown[]) {
+  const snapshot = catalogSnapshot([catalogModel('vendor/request-shape-fixture', { reasoning: true })]);
+  const selection = selectRequestShapeCandidate({ snapshot, now: NOW });
+  return parseOpenRouterEndpointMetadata(
+    { data: { id: selection.selected.modelId, endpoints } },
+    { scope: SCOPE, selection, requestShape: SYNTHETIC_ANAMNESIS_REQUEST_SHAPE, observedAt: NOW },
+  );
+}
+
+function evaluatedEndpoint(endpoint: unknown) {
+  const route = endpointObservation([endpoint]).routes[0];
+  assert(route);
+  return route;
+}
+
 function openRouterMetadata(
   defaultPrice: string,
   overrides: Partial<Record<'prompt' | 'completion' | 'request' | 'internal_reasoning' | 'input_cache_read' | 'input_cache_write', string>> = {},
-  modelId = OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+  modelId = OPENROUTER_TEST_MODEL,
 ) {
   return {
     id: modelId,
@@ -1214,7 +2323,7 @@ function openRouterMetadata(
 function openRouterConfiguration(
   pricing: ModelConfiguration['pricing'],
   capabilityOverrides: Partial<ModelCapabilities> = {},
-  modelId = OPENROUTER_DEFAULT_FREE_CANDIDATE_MODEL,
+  modelId = OPENROUTER_TEST_MODEL,
 ): ModelConfiguration {
   const probe: CapabilityProbeResult = {
     ...probeResult(capabilityOverrides),

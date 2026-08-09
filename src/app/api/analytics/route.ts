@@ -5,8 +5,8 @@ export async function GET() {
   try {
     const analytics = getAnalytics();
     return NextResponse.json({ success: true, analytics });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: errorMessage(error) }, { status: 500 });
   }
 }
 
@@ -35,7 +35,11 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json({ success: true, record });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: errorMessage(error) }, { status: 500 });
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Analytics request failed';
 }

@@ -1020,7 +1020,7 @@ export function initDB(): DBData {
     }
     
     return parsed;
-  } catch (e) {
+  } catch {
     const initialSeed = getInitialSeed();
     fs.writeFileSync(DB_FILE, JSON.stringify(initialSeed, null, 2), 'utf-8');
     return initialSeed;

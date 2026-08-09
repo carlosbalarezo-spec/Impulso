@@ -113,7 +113,15 @@ export function checkScriptCompliance(text: string): ComplianceReport {
   };
 }
 
-export function checkCandidateCompliance(candidate: any, scriptVersion: 's30' | 's60' | 's90'): ComplianceReport {
+interface ComplianceCandidate {
+  title?: string;
+  originalTitle?: string;
+  summary?: string;
+  editorialCard?: Partial<Record<'summary' | 'context' | 'whyItMatters' | 'psychologicalAngle' | 'managementAngle' | 'salvadorStance', string>>;
+  scripts?: Partial<Record<'s30' | 's60' | 's90', string>>;
+}
+
+export function checkCandidateCompliance(candidate: ComplianceCandidate, scriptVersion: 's30' | 's60' | 's90'): ComplianceReport {
   const fieldsToScan = [
     candidate.title || "",
     candidate.originalTitle || "",

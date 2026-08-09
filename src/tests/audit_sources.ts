@@ -1,4 +1,4 @@
-import { SOURCE_REGISTRY, SourceConfig } from '../lib/sources/sourceRegistry';
+import { SOURCE_REGISTRY } from '../lib/sources/sourceRegistry';
 import { parseRSS } from '../lib/sources/rssParser';
 
 console.log("=========================================");
@@ -68,7 +68,8 @@ async function auditAll() {
       if (source.language === 'en') hasEN = true;
       if (source.language === 'de') hasDE = true;
 
-    } catch (error: any) {
+    } catch (_error: unknown) {
+      const error = _error instanceof Error ? _error : new Error('Unknown source audit failure');
       console.error(`✗ [FAIL] Fuente: ${source.name} (${source.id}) - Error de red/parseo: ${error.message}`);
       failureCount++;
     }

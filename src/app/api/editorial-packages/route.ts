@@ -6,8 +6,8 @@ export async function GET() {
   try {
     const packages = getEditorialPackages();
     return NextResponse.json({ success: true, packages });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Editorial package request failed' }, { status: 500 });
   }
 }
 
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     updateCandidateStatus(candidateId, 'script_generated', 'Generación de paquete editorial determinístico realizada.');
 
     return NextResponse.json({ success: true, package: newPackage });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Editorial package request failed' }, { status: 500 });
   }
 }

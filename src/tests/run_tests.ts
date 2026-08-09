@@ -17,7 +17,8 @@ function test(name: string, fn: () => void) {
     fn();
     console.log(`✓ [PASS] ${name}`);
     passedTests++;
-  } catch (error: any) {
+  } catch (_error: unknown) {
+    const error = _error instanceof Error ? _error : new Error(String(_error));
     console.error(`✗ [FAIL] ${name}`);
     console.error(error.stack || error.message);
     failedTests++;
@@ -610,7 +611,7 @@ test("Database - Migración de legados sin pérdida de datos", () => {
   }
 
   try {
-    const mockDBData: any = {
+    const mockDBData: unknown = {
       candidates: [
         {
           id: "cand-first-valid",
