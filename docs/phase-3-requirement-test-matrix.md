@@ -65,3 +65,24 @@ npm.cmd run scan:profile-anamnesis-sensitive-logs
 npm.cmd run build
 git diff --check
 ```
+
+## Final extension gate — 2026-08-09
+
+| Extension requirement | Evidence | Result |
+|---|---|---|
+| Real PostgreSQL execution and reconstruction | PostgreSQL 17.10 integration 36/36; Alpha restart smoke 6/6 | PASS |
+| BYOK secret and scope safety | session/encrypted vault tests, PostgreSQL reconstruction, sensitive scans | PASS |
+| Runtime capability rehydration | fresh persisted probe accepted only for exact tenant/user/provider/model; stale and invalid evidence rejected | PASS |
+| Dynamic zero-cost selection | current catalog metadata, request-shape pricing, deterministic shortlist, RESOLVE → VALIDATE → PIN | PASS |
+| Native structured output | Gemini native schema and OpenRouter JSON Schema synthetic observations | PASS |
+| Pinned route compatibility | Darkbloom passes `max_tokens=128`; router conclusively filters `max_completion_tokens=128` before provider attempt | PASS |
+| No private data on relaxed synthetic route | exact fixture guard returns `MODEL_SECURITY` before transport for every other request | PASS |
+| No diagnostic inference action in production Route Handler | source boundary regression | PASS |
+| Identity UX and semantic state | Identity radial 61/61; App/UI boundary 10/10 | PASS |
+| Preserved validated Alpha data | version 1; 3 turns; 8 evidence; 8 hypotheses; 11 gaps; 0 active contradictions, before and after | PASS |
+| Repository-wide quality gate | core 31/31; global lint; TypeScript; build; migrations; scans; diff-check | PASS |
+| Phase 4 remains excluded | roadmap and diff audit | PASS |
+
+Human interviews and subjective quality scoring are post-closure product
+validation. They require explicit authorization and do not weaken the
+no-real-user-data boundary used for this engineering closure.

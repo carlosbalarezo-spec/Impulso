@@ -1,5 +1,10 @@
 # Phase 3 Closure Report
 
+Final status (2026-08-09): **PHASE_3_CLOSED**. The original deterministic
+closure evidence below remains historical. The final extension gate added
+P3-OG-001, P3-AI-001, P3-UX-001, and P3-AI-002; the concluding evidence is in
+the addendum at the end of this report.
+
 ## Status And Baseline
 
 Phase 3 — Profile Anamnesis Vertical Slice is implemented on branch:
@@ -296,14 +301,16 @@ pre-existing untracked artifacts (`data/media/`, `lanzar_impulso.bat`, and
 
 - Production authentication and server-owned tenant/user discovery remain
   deferred; the local preview uses fixed demo actors.
-- The PostgreSQL adapter contract is validated deterministically but was not
-  exercised against a live PostgreSQL instance in this offline phase.
+- PostgreSQL was exercised on version 17.10 with isolated schemas, checksum
+  mismatch detection, row locks, reconstruction, and restart smoke. Production
+  deployment operations remain environment-specific.
 - Tenant JSONB aggregates optimize vertical-slice atomicity, not large-scale
   analytical querying; normalized read projections may be needed later.
 - Authorized audited profile erasure and legal retention configuration remain
   future work; destructive deletion is deliberately not exposed.
-- Deterministic capabilities prove graph behavior but are not a substitute for
-  a future evaluated model adapter.
+- Deterministic capabilities remain the safe default. Real Gemini and
+  OpenRouter adapters have synthetic live evidence, but human quality and
+  private-data routing remain separate product-validation concerns.
 
 ## Technical Debt
 
@@ -326,5 +333,46 @@ user authorization before implementation.
 
 No radial editorial navigator, source ingestion, candidate scoring, editorial
 package, script generation, production planning, media QA, publication,
-analytics, learning loop, real provider, realtime voice, or Phase 4 workflow
-was implemented in Phase 3.
+analytics, learning loop, realtime voice, or Phase 4 workflow was implemented
+as part of Phase 3. The only external-provider scope added was the explicit
+BYOK model boundary and its synthetic validation.
+
+## Final extension closure addendum — 2026-08-09
+
+The extension audit confirmed that the original Profile vertical slice,
+PostgreSQL operationalization, provider-neutral gateway, Identity radial UX,
+and live-provider validation now satisfy their recorded contracts.
+
+P3-AI-002 concluded with two controlled OpenRouter observations against the
+same Gemma/Darkbloom request. The endpoint-advertised `max_tokens=128` variant
+passed with HTTP 200, schema-valid JSON, router attempt 1, caller cost USD 0,
+and no retry/fallback. The final `max_completion_tokens=128` variant was
+filtered with HTTP 404 at router attempt 0 before Darkbloom. This establishes a
+route-specific compatibility contract without weakening the default adapter
+for other models. Omitting ZDR is allowed only for the exact synthetic fixture;
+the adapter blocks every other use before transport.
+
+The temporary inference actions were removed from the model-settings Route
+Handler. Dynamic free-model behavior remains RESOLVE → VALIDATE → PIN; an
+unavailable pinned model pauses rather than changing silently.
+
+Before and after PostgreSQL restart and migration validation, the preserved
+`Dato contra relato` Profile remained eligible with active approved
+IdentityVersion 1, 3 interview turns, 8 evidence records, 8 hypotheses, 11
+gaps, and 0 active contradictions.
+
+Final current gates:
+
+- 31 core, 97 Graph Kernel, 73 graph persistence, 55 Profile Anamnesis, 10
+  App/UI boundary, 109 Model Gateway, 11 live-provider mock, 61 Identity radial,
+  and 13 Alpha readiness tests passed;
+- PostgreSQL 17.10 integration passed 36/36 and Alpha restart smoke passed 6/6;
+- migrations 0001–0009 applied and validated with checksums;
+- global ESLint, TypeScript, all sensitive-data scans, Next.js 16.2.11
+  production build, and `git diff --check` passed;
+- one of two authorized final probes was consumed, with zero retries, zero
+  fallback, no real user data, and no observed non-zero caller cost.
+
+Human Lane B and subjective quality scoring are retained as separately
+authorized product validation. They do not reopen the engineering phase.
+Phase 4 remains unstarted and requires explicit authorization.

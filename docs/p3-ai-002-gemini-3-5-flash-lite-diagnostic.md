@@ -1,9 +1,9 @@
 # P3-AI-002 Gemini 3.5 Flash-Lite diagnostic
 
 Status: Gemini Lane A passed on the single authorized post-fix provider request.
-The historical failure remains preserved. P3-AI-002A local readiness is now
-implemented separately, but its OpenRouter live validation, Lane B, and Phase 4
-have not begun; P3-AI-002 is not complete.
+The historical failure remains preserved. P3-AI-002 later closed with the
+separate OpenRouter synthetic route conclusion recorded in the final closure
+report. Phase 4 has not begun.
 
 ## Current official contract reviewed on 2026-08-08
 

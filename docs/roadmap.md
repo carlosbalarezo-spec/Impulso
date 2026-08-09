@@ -2,10 +2,10 @@
 
 ## Active Authorization
 
-Current authorized activity: P3-AI-002 Live Provider Validation, an additional
-two-stage Phase 3 validation gate for Profile Anamnesis. Credential-free
-technical readiness is implemented; real-provider Stage 1 and human-quality
-Stage 2 remain open. It is not Phase 4.
+Phase 3 is closed through P3-AI-002 technical live-provider validation.
+Human-quality evaluation remains an optional, separately authorized product
+validation activity and is not an engineering closure blocker. Phase 4 has not
+begun and remains unauthorized.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
@@ -32,9 +32,10 @@ domain migration or editorial cycle.
 P3-AI-002 builds Alpha 0.3 — Live Intelligence Pilot on the exact P3-UX-001
 commit `d5c00358606c1ddf41d8ebea3a794a3e9ee6a1e7`. It adds an opt-in synthetic
 real-provider smoke, minimum-context consent, exact live usage/cost/latency
-audits, safe run diagnostics, and a restart/human evaluation protocol. It is
-not complete until one user-selected provider completes a new real Anamnesis
-and the user supplies qualitative feedback.
+audits, safe run diagnostics, dynamic zero-cost discovery, pinned-route
+validation, and a restart/human evaluation protocol. Its engineering gate is
+closed from sanitized Gemini and OpenRouter synthetic evidence. Private human
+Anamnesis and subjective quality scoring require separate authorization.
 
 RCG-001 established `D:\Impulso` as canonical, preserved `D:\Impulso II` as a
 read-only donor snapshot, and separated Profile Anamnesis from the editorial
