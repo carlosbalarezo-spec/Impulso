@@ -2,10 +2,12 @@
 
 ## Active Authorization
 
-Phases 1–4 are technically closed. Phase 4 was completed on
+Phases 1–5 are technically closed. Phase 5 was completed on
+`codex/phase-5-production-qa` from the verified Phase 4 closure
+`99a6c48ecfde5583d1758ab42a032f89f6ead8ab`. Phase 6 has not begun and remains
+unauthorized. Phase 4 was completed on
 `codex/phase-4-editorial-vertical-slice` from the verified Phase 3 baseline
-`c33cee4c65cb8e7487c4f351c09f6aa1eb084cd5`. Phase 5 has not begun and remains
-unauthorized.
+`c33cee4c65cb8e7487c4f351c09f6aa1eb084cd5`.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
@@ -213,7 +215,11 @@ Explicitly excluded from Phase 4:
 
 ## Phase 5 - Production Package And QA
 
-Purpose:
+Status: **closed on 2026-08-10**. The final gate passed domain, API/UI, real
+PostgreSQL, canonical video/FFmpeg, migration, regression, security,
+TypeScript, lint, production build, Alpha smoke and desktop/390 px/320 px QA.
+
+Implemented scope:
 
 - production package;
 - storyboard specification;
@@ -224,6 +230,27 @@ Purpose:
 - citation validation;
 - branding validation;
 - final approval.
+
+Additional completed boundaries:
+
+- approved immutable ScriptVersion as the only entry prerequisite;
+- separately versioned `production_package_qa@v1.0.0` authority;
+- deterministic zero-cost production adapter and versioned package integrity;
+- storyboard, asset rights/provenance/checksums, branding and disclosure;
+- ReviewTask-only plan, media-submission and final approval gates;
+- fourteen media/transcript/citation/asset/brand/disclosure QA controls;
+- failed-QA resubmission loop and immutable ApprovedMediaVersion;
+- migration 0011, PostgreSQL reconstruction and exact scope isolation;
+- `Visualizar` and production `Verificar` projections in the command-free
+  responsive radial workspace;
+- canonical FFmpeg/ffprobe and video regression validation.
+
+Explicitly excluded from Phase 5:
+
+- publication planning, platform adaptation, publishing and delivery;
+- metrics ingestion, analytics and profile learning;
+- external media-generation or transcription provider calls;
+- Phase 6 execution.
 
 ## Phase 6 - Publication And Learning
 

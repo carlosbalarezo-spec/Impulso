@@ -32,12 +32,16 @@ constrained workers assigned to graph nodes; the graph owns control flow, state,
 branching, retries, budgets, checkpoints, human review, recovery, auditability,
 provenance, and termination.
 
-The local repository is the source of truth. Phases 1–4 are implemented in
+The local repository is the source of truth. Phases 1–5 are implemented in
 their dedicated history. The closed Phase 4 implementation adds the
 graph-backed editorial vertical slice, PostgreSQL persistence, human
 ReviewTasks, provenance-safe claims and citations, immutable approved
 ScriptVersions, and the editorial radial workspace. Its passed repository gate
 is recorded in the [Phase 4 closure report](docs/phase-4-closure-report.md).
+The closed Phase 5 implementation adds a separate graph-backed production and
+QA vertical, PostgreSQL reconstruction, storyboards, asset provenance, media
+controls and final human-approved immutable media versions. Its gate is in the
+[Phase 5 closure report](docs/phase-5-closure-report.md).
 
 ## Phase 0 Status
 
@@ -145,14 +149,11 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-On this host, the sandboxed `tsx` runner can fail with `spawn EPERM`; the Phase
-4 final lanes were rerun successfully with the required punctual local
-authorization. FFmpeg and FFprobe are not currently available on the Windows
-PATH, so future video media and E2E lanes that require them need a separately
-prepared environment.
+On this host, the sandboxed `tsx` runner can fail with `spawn EPERM`; final
+lanes are rerun with punctual local authorization. FFmpeg and FFprobe 9.0 are
+available on the Windows user PATH and the canonical media and E2E lanes pass.
 
 ## Phase Gate
 
-Phase 4 is technically closed. Phase 5 remains unstarted: production packages,
-storyboards, asset manifests, media generation/QA, publication, analytics, and
-learning are not authorized.
+Phase 5 is technically closed. Phase 6 remains unstarted: publication,
+distribution, metrics, analytics and learning are not authorized.

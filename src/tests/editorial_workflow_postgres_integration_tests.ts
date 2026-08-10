@@ -36,8 +36,8 @@ async function main() {
     const databaseA = provider();
     const migrator = new ProfileAnamnesisPostgresMigrator(databaseA);
     const state = await migrator.migrate();
-    assert.equal(state.applied.length, 10);
-    pass('clean schema applies migrations 0001-0010');
+    assert.equal(state.applied.length, 11);
+    pass('clean schema applies migrations 0001-0011');
 
     const runtimeA = await createEditorialServerRuntime({ actor: OWNER, configuration, database: databaseA, identityEligibility: identity });
     let workspace = await runtimeA.application.startRun(OWNER, startCommand());

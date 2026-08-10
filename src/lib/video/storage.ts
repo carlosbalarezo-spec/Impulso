@@ -158,7 +158,10 @@ export class VideoAssetStorage {
 
     try {
       fs.copyFileSync(input.sourcePath, temporary, fs.constants.COPYFILE_EXCL);
-      const descriptor = fs.openSync(temporary, 'r');
+      // Windows requires a writable descriptor for FlushFileBuffers, which is
+      // what fsyncSync uses underneath. The file is already a private temp
+      // copy, so r+ preserves the same durability boundary on every platform.
+      const descriptor = fs.openSync(temporary, 'r+');
       try {
         fs.fsyncSync(descriptor);
       } finally {

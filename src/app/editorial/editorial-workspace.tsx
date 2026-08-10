@@ -3,7 +3,9 @@
 import type { CSSProperties, FormEvent } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import type { EditorialWorkspaceProjection } from '@/lib/editorial-workflow/types';
+import type { ProductionWorkspaceProjection } from '@/lib/production-workflow/types';
 import styles from './editorial-workspace.module.css';
+import { ProductionPanel, ProductionReviewPanel } from './production-panels';
 
 type ProfileSummary = { id: string; name: string; status: string; selected: boolean };
 type RootRouteId = 'detectar' | 'evaluar' | 'narrar' | 'visualizar' | 'verificar' | 'preparar' | 'medir' | 'aprender';
@@ -13,9 +15,9 @@ const ROUTES: RouteNode[] = [
   { id: 'detectar', label: 'Detectar', description: 'Importa fuentes manuales y observa su cola.', phase: 4, children: [{ id: 'fuentes', label: 'Fuentes' }, { id: 'cola', label: 'Cola' }, { id: 'corroboracion', label: 'Corroboración' }, { id: 'monitoreo', label: 'Monitoreo' }] },
   { id: 'evaluar', label: 'Evaluar', description: 'Inspecciona score, política, claims y riesgos.', phase: 4, children: [{ id: 'relevancia', label: 'Relevancia' }, { id: 'riesgo', label: 'Riesgo' }, { id: 'fuente', label: 'Fuente' }, { id: 'prioridad', label: 'Prioridad' }] },
   { id: 'narrar', label: 'Narrar', description: 'Revisa notas, guiones y citas.', phase: 4, children: [{ id: 'angulo', label: 'Ángulo' }, { id: 'hook', label: 'Hook' }, { id: 'voz', label: 'Voz' }, { id: 'citas', label: 'Citas' }] },
-  { id: 'visualizar', label: 'Visualizar', description: 'Reservado para producción visual.', phase: 5, children: [{ id: 'clips', label: 'Clips' }, { id: 'overlays', label: 'Overlays' }, { id: 'prompt', label: 'Prompt' }, { id: 'disclosure', label: 'Disclosure' }] },
+  { id: 'visualizar', label: 'Visualizar', description: 'Construye el paquete, storyboard y manifiesto de assets desde un guion aprobado.', phase: 5, children: [{ id: 'clips', label: 'Clips' }, { id: 'overlays', label: 'Overlays' }, { id: 'prompt', label: 'Prompt' }, { id: 'disclosure', label: 'Disclosure' }] },
   { id: 'verificar', label: 'Verificar', description: 'Resuelve revisiones humanas visibles.', phase: 4, children: [{ id: 'fuentes', label: 'Fuentes' }, { id: 'riesgos', label: 'Riesgos' }, { id: 'bloqueos', label: 'Bloqueos' }, { id: 'aprobacion', label: 'Aprobación humana' }] },
-  { id: 'preparar', label: 'Preparar', description: 'Reservado para el paquete de producción.', phase: 5, children: [{ id: 'checklist', label: 'Checklist' }, { id: 'copy', label: 'Copy' }, { id: 'exportar', label: 'Exportar' }, { id: 'retener', label: 'Retener' }] },
+  { id: 'preparar', label: 'Preparar', description: 'Reservado para publicación y distribución.', phase: 6, children: [{ id: 'checklist', label: 'Checklist' }, { id: 'copy', label: 'Copy' }, { id: 'exportar', label: 'Exportar' }, { id: 'retener', label: 'Retener' }] },
   { id: 'medir', label: 'Medir', description: 'Reservado para métricas verificadas.', phase: 6, children: [{ id: 'vistas', label: 'Vistas' }, { id: 'retencion', label: 'Retención' }, { id: 'comentarios', label: 'Comentarios' }, { id: 'sentimiento', label: 'Sentimiento' }] },
   { id: 'aprender', label: 'Aprender', description: 'Reservado para aprendizaje revisado.', phase: 6, children: [{ id: 'patrones', label: 'Patrones' }, { id: 'ajustes', label: 'Ajustes' }, { id: 'memoria', label: 'Memoria' }, { id: 'detectar-mejor', label: 'Detectar mejor' }] },
 ];
@@ -24,6 +26,7 @@ export default function EditorialWorkspace() {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [profileId, setProfileId] = useState('');
   const [workspace, setWorkspace] = useState<EditorialWorkspaceProjection>();
+  const [production, setProduction] = useState<ProductionWorkspaceProjection>();
   const [selectedRoot, setSelectedRoot] = useState<RootRouteId>('detectar');
   const [selectedChild, setSelectedChild] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -31,10 +34,15 @@ export default function EditorialWorkspace() {
   const [error, setError] = useState<string>();
 
   const loadWorkspace = useCallback(async (targetProfileId: string) => {
-    const response = await fetch(`/api/editorial-workflow?profileId=${encodeURIComponent(targetProfileId)}`, { cache: 'no-store' });
+    const [response, productionResponse] = await Promise.all([
+      fetch(`/api/editorial-workflow?profileId=${encodeURIComponent(targetProfileId)}`, { cache: 'no-store' }),
+      fetch(`/api/production-workflow?profileId=${encodeURIComponent(targetProfileId)}`, { cache: 'no-store' }),
+    ]);
     const body = await response.json() as { ok: boolean; workspace?: EditorialWorkspaceProjection; error?: { message: string } };
+    const productionBody = await productionResponse.json() as { ok: boolean; workspace?: ProductionWorkspaceProjection; error?: { message: string } };
     if (!response.ok || !body.ok || !body.workspace) throw new Error(body.error?.message ?? 'No se pudo cargar el workspace editorial.');
-    setWorkspace(body.workspace);
+    if (!productionResponse.ok || !productionBody.ok || !productionBody.workspace) throw new Error(productionBody.error?.message ?? 'No se pudo cargar el workspace de producción.');
+    setWorkspace(body.workspace); setProduction(productionBody.workspace);
   }, []);
 
   useEffect(() => {
@@ -52,7 +60,7 @@ export default function EditorialWorkspace() {
         await loadWorkspace(selected.id);
       })
       .catch((caught: unknown) => {
-        if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'No se pudo abrir Fase 4.');
+        if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'No se pudo abrir el workspace editorial y de producción.');
       });
     return () => controller.abort();
   }, [loadWorkspace]);
@@ -60,6 +68,7 @@ export default function EditorialWorkspace() {
   async function selectProfile(nextProfileId: string) {
     setProfileId(nextProfileId);
     setWorkspace(undefined);
+    setProduction(undefined);
     setError(undefined);
     window.history.replaceState({}, '', `/editorial?profileId=${encodeURIComponent(nextProfileId)}`);
     try { await loadWorkspace(nextProfileId); }
@@ -80,6 +89,17 @@ export default function EditorialWorkspace() {
     } finally { setBusy(false); }
   }
 
+  async function productionCommand(commandName: string, payload: Record<string, unknown>) {
+    setBusy(true); setError(undefined); setMessage(undefined);
+    try {
+      const response = await fetch('/api/production-workflow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: commandName, ...payload }) });
+      const body = await response.json() as { ok: boolean; workspace?: ProductionWorkspaceProjection; error?: { message: string } };
+      if (!response.ok || !body.ok || !body.workspace) throw new Error(body.error?.message ?? 'El comando de producción falló.');
+      setProduction(body.workspace); setMessage('Comando registrado en el grafo durable de producción.'); return true;
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'El comando de producción falló.'); return false; }
+    finally { setBusy(false); }
+  }
+
   const activeRoute = ROUTES.find((route) => route.id === selectedRoot)!;
   const activeProfile = profiles.find((profile) => profile.id === profileId);
   const childLabel = activeRoute.children.find((child) => child.id === selectedChild)?.label;
@@ -87,7 +107,7 @@ export default function EditorialWorkspace() {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <div><p className={styles.kicker}>IMPULSO · Fase 4</p><h1>Vertical editorial con evidencia</h1><p>Fuente → evaluación → corroboración → nota → revisión → guion → aprobación.</p></div>
+        <div><p className={styles.kicker}>IMPULSO · Fases 4–5</p><h1>Editorial y producción con evidencia</h1><p>Fuente → guion aprobado → paquete de producción → QA audiovisual → aprobación humana final.</p></div>
         <div className={styles.headerActions}>
           <label>Perfil activo<select value={profileId} onChange={(event) => { void selectProfile(event.target.value); }}>{profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>
           <a href={`/?profileId=${encodeURIComponent(profileId)}`}>Volver a Identidad</a>
@@ -106,7 +126,7 @@ export default function EditorialWorkspace() {
         </section>
         <section className={styles.contextPanel} aria-live="polite">
           <p className={styles.kicker}>Contexto de ruta</p><h2>{activeRoute.label}{childLabel ? ` · ${childLabel}` : ''}</h2><p>{activeRoute.description}</p>
-          {activeRoute.phase !== 4 ? <UnavailablePhase phase={activeRoute.phase} /> : selectedRoot === 'detectar' ? <DetectPanel profileId={profileId} workspace={workspace} busy={busy} command={command} /> : selectedRoot === 'evaluar' ? <EvaluatePanel workspace={workspace} /> : selectedRoot === 'narrar' ? <NarratePanel workspace={workspace} /> : <ReviewPanel profileId={profileId} workspace={workspace} busy={busy} command={command} />}
+          {selectedRoot === 'visualizar' ? <ProductionPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /> : selectedRoot === 'verificar' ? <><ReviewPanel profileId={profileId} workspace={workspace} busy={busy} command={command} /><ProductionReviewPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /></> : activeRoute.phase !== 4 ? <UnavailablePhase phase={activeRoute.phase} /> : selectedRoot === 'detectar' ? <DetectPanel profileId={profileId} workspace={workspace} busy={busy} command={command} /> : selectedRoot === 'evaluar' ? <EvaluatePanel workspace={workspace} /> : <NarratePanel workspace={workspace} />}
         </section>
       </div>
     </main>
@@ -116,7 +136,7 @@ export default function EditorialWorkspace() {
 function RadialNavigation({ route, selectedRoot, selectedChild, onRoot, onChild }: { route: RouteNode; selectedRoot: RootRouteId; selectedChild?: string; onRoot(id: RootRouteId): void; onChild(id: string | undefined): void }) {
   const nodes: Array<{ id: string; label: string; phase?: number }> = selectedChild === undefined ? ROUTES : route.children;
   return <div className={styles.ring} data-depth={selectedChild ? 'child' : 'root'}>
-    <div className={styles.ringCenter}>{selectedChild ? <button type="button" onClick={() => onChild(undefined)}><span aria-hidden="true">←</span> {route.label}</button> : <><span>Ciclo</span><strong>Editorial</strong><small>Fase 4</small></>}</div>
+    <div className={styles.ringCenter}>{selectedChild ? <button type="button" onClick={() => onChild(undefined)}><span aria-hidden="true">←</span> {route.label}</button> : <><span>Ciclo</span><strong>Editorial</strong><small>Fases 4–5</small></>}</div>
     {nodes.map((node, index) => {
       const child = node.phase === undefined; const rootId = child ? selectedRoot : node.id as RootRouteId;
       return <button type="button" key={node.id} className={styles.ringNode} style={{ '--angle': `${(360 / nodes.length) * index}deg` } as CSSProperties} aria-current={child ? node.id === selectedChild ? 'page' : undefined : rootId === selectedRoot ? 'page' : undefined} onClick={() => child ? onChild(node.id) : onRoot(rootId)}><span>{node.label}</span>{node.phase && <small>F{node.phase}</small>}</button>;

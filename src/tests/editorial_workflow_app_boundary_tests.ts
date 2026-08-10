@@ -65,9 +65,10 @@ const checks: Array<[string, () => void]> = [
     assert.match(client, /SIMULADO/);
     assert.match(client, /data-mock=\{source\.mock\}/);
   }],
-  ['Phase 5 and 6 routes remain unavailable', () => {
+  ['Phase 6 routes remain unavailable while Phase 5 is explicitly routed', () => {
     assert.match(client, /Fuera del alcance actual/);
     assert.match(client, /Seleccionarla no ejecuta nodos ni crea datos/);
+    assert.match(client, /selectedRoot === 'visualizar'/);
   }],
   ['human reviews are separate commands', () => {
     assert.match(client, /resolve_corroboration/);

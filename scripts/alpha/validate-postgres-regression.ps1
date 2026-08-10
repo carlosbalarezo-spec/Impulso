@@ -12,6 +12,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Profile Anamnesis PostgreSQL regression lane failed.' }
     & npm.cmd run test:editorial-workflow-postgres
     if ($LASTEXITCODE -ne 0) { throw 'Phase 4 editorial PostgreSQL regression lane failed.' }
+    & npm.cmd run test:production-workflow-postgres
+    if ($LASTEXITCODE -ne 0) { throw 'Phase 5 production PostgreSQL regression lane failed.' }
   } finally {
     Pop-Location
   }

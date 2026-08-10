@@ -74,6 +74,9 @@ Experience plane:
   radial projection plus secondary live/deterministic provenance and diagnostics.
   Its URL navigation and SVG geometry are presentation concerns; commands still
   cross the application boundary and the Graph Kernel remains authoritative.
+- Phase 5 projects production packages, asset provenance, media QA and final
+  approval through `Visualizar` and `Verificar`; the radial surface remains
+  command-free and Phase 6 publication stays unavailable.
 
 ## Bounded Contexts
 
