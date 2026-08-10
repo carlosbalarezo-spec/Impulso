@@ -86,6 +86,13 @@ const requestShapeRoutesMigrationPath = path.join(
   'profile-anamnesis',
   '0009_p3_ai_002a_request_shape_routes.sql',
 );
+const editorialMigrationPath = path.join(
+  process.cwd(),
+  'db',
+  'migrations',
+  'profile-anamnesis',
+  '0010_phase4_editorial_vertical_slice.sql',
+);
 const sql = fs.readFileSync(migrationPath, 'utf8');
 const adapter = fs.readFileSync(adapterPath, 'utf8');
 const operationalSql = fs.readFileSync(operationalMigrationPath, 'utf8');
@@ -98,6 +105,7 @@ const providerDiagnosticsSql = fs.readFileSync(providerDiagnosticsMigrationPath,
 const zeroCostPolicySql = fs.readFileSync(zeroCostPolicyMigrationPath, 'utf8');
 const dynamicCatalogSql = fs.readFileSync(dynamicCatalogMigrationPath, 'utf8');
 const requestShapeRoutesSql = fs.readFileSync(requestShapeRoutesMigrationPath, 'utf8');
+const editorialSql = fs.readFileSync(editorialMigrationPath, 'utf8');
 
 assert.match(sql, /CREATE TABLE profile_anamnesis_documents \(/);
 assert.match(sql, /tenant_id text PRIMARY KEY/);
@@ -161,5 +169,11 @@ assert.match(requestShapeRoutesSql, /request_shape_id text NOT NULL/);
 assert.match(requestShapeRoutesSql, /observation_json jsonb NOT NULL/);
 assert.match(requestShapeRoutesSql, /PRIMARY KEY \(tenant_id, user_id, provider_id, model_id, request_shape_id, observed_at\)/);
 assert.doesNotMatch(requestShapeRoutesSql, /prompt_text|response_text|credential_id|api_key|authorization_header/i);
+assert.match(editorialSql, /CREATE TABLE editorial_documents \(/);
+assert.match(editorialSql, /tenant_id text PRIMARY KEY/);
+assert.match(editorialSql, /document_json jsonb NOT NULL/);
+assert.match(editorialSql, /revision bigint NOT NULL DEFAULT 0/);
+assert.match(migrationRunner, /0010_phase4_editorial_vertical_slice/);
+assert.doesNotMatch(editorialSql, /credential|api_key|authorization_header|prompt_text|response_text/i);
 
 console.log('[PASS] migration validation: Phase 3 aggregate, operational stores, BYOK persistence, and safe P3-AI-002 live audit persistence are explicit');

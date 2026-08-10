@@ -1,17 +1,15 @@
-import { NextResponse } from 'next/server';
-import { getIngestHistory, getLastIngestTime } from '@/lib/db';
+import { NextResponse, type NextRequest } from 'next/server';
+import { editorialContext, editorialErrorResponse, requireProfileId } from '../../editorial-workflow/shared';
 
-export async function GET() {
+export const runtime = 'nodejs';
+
+export async function GET(request: NextRequest) {
   try {
-    const history = getIngestHistory();
-    const lastIngestTime = getLastIngestTime();
-    
-    return NextResponse.json({ 
-      success: true, 
-      history: history.slice(-15), // return last 15 source logs
-      lastIngestTime 
-    });
-  } catch (error: unknown) {
-    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Ingest status request failed' }, { status: 500 });
+    const profileId = requireProfileId(request);
+    const { actor, application } = await editorialContext(request, 'owner');
+    const workspace = await application.retrieveWorkspace(actor, profileId);
+    return NextResponse.json({ ok: true, runs: workspace.runs });
+  } catch (error) {
+    return editorialErrorResponse(error);
   }
 }

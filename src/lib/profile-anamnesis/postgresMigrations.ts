@@ -85,7 +85,7 @@ export class ProfileAnamnesisPostgresMigrator {
   private async loadMigrations(): Promise<Array<{ id: string; checksum: string; sql: string }>> {
     const [
       phase2, phase3, operationalization, modelGateway, liveValidation, providerDiagnostics,
-      zeroCostPolicy, dynamicCatalog, requestShapeRoutes,
+      zeroCostPolicy, dynamicCatalog, requestShapeRoutes, editorialVerticalSlice,
     ] = await Promise.all([
       readFile(path.join(process.cwd(), 'db', 'migrations', 'graph-kernel', '0001_phase2_persistence.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0002_phase3_profile_anamnesis.sql'), 'utf8'),
@@ -96,6 +96,7 @@ export class ProfileAnamnesisPostgresMigrator {
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0007_p3_ai_002a_zero_cost_policy.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0008_p3_ai_002a_dynamic_model_catalog.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0009_p3_ai_002a_request_shape_routes.sql'), 'utf8'),
+      readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0010_phase4_editorial_vertical_slice.sql'), 'utf8'),
     ]);
     return [
       migration('0001_phase2_persistence', phase2),
@@ -107,6 +108,7 @@ export class ProfileAnamnesisPostgresMigrator {
       migration('0007_p3_ai_002a_zero_cost_policy', zeroCostPolicy),
       migration('0008_p3_ai_002a_dynamic_model_catalog', dynamicCatalog),
       migration('0009_p3_ai_002a_request_shape_routes', requestShapeRoutes),
+      migration('0010_phase4_editorial_vertical_slice', editorialVerticalSlice),
     ];
   }
 }

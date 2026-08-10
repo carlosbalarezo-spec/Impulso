@@ -2,10 +2,10 @@
 
 ## Active Authorization
 
-Phase 3 is closed through P3-AI-002 technical live-provider validation.
-Human-quality evaluation remains an optional, separately authorized product
-validation activity and is not an engineering closure blocker. Phase 4 has not
-begun and remains unauthorized.
+Phases 1–4 are technically closed. Phase 4 was completed on
+`codex/phase-4-editorial-vertical-slice` from the verified Phase 3 baseline
+`c33cee4c65cb8e7487c4f351c09f6aa1eb084cd5`. Phase 5 has not begun and remains
+unauthorized.
 
 Phase 1 is implemented on `codex/graph-kernel-phase-1`.
 
@@ -39,8 +39,8 @@ Anamnesis and subjective quality scoring require separate authorization.
 
 RCG-001 established `D:\Impulso` as canonical, preserved `D:\Impulso II` as a
 read-only donor snapshot, and separated Profile Anamnesis from the editorial
-radial cycle. Phase 3 implements only that authorized outside-the-cycle
-vertical slice. Phase 4 has not begun and requires explicit user authorization.
+radial cycle. Phase 4 now implements Waves 4 and 5 in the canonical repository;
+the donor snapshot was not modified.
 
 ## Phase 0 - Discovery And Architecture
 
@@ -176,7 +176,11 @@ Explicitly excluded from Phase 3, P3-UX-001, and P3-AI-002:
 
 ## Phase 4 - Editorial Vertical Slice
 
-Proposed scope only; not authorized:
+Status: **closed on 2026-08-10**. The final gate passed domain, application,
+real PostgreSQL, migration, regression, security, TypeScript, lint, production
+build, Alpha smoke and desktop/390 px/320 px visual lanes.
+
+Implemented scope:
 
 - manual source-item import;
 - candidate evaluation;
@@ -186,6 +190,26 @@ Proposed scope only; not authorized:
 - script generation;
 - spoken and on-screen citations;
 - editorial and script approvals.
+
+Additional completed boundaries:
+
+- active approved IdentityVersion as a fail-closed entry prerequisite;
+- `editorial_vertical_slice@v1.0.0` as workflow authority;
+- ReviewTask-only corroboration, editorial, and script decisions;
+- tenant-scoped PostgreSQL JSONB aggregate with exact profile filtering, row lock and revision CAS;
+- normalized graph events, checkpoints, ReviewTasks, idempotency and reconstruction;
+- deterministic scoring and script drafting with zero external calls and zero cost;
+- immutable ScriptVersion hashing and approval provenance;
+- read-only projections plus allowlisted command services and retired JSON authority;
+- eight-root command-free radial navigation with equivalent list controls,
+  breadcrumbs, mobile/desktop behavior and explicit Phase 5/6 unavailable states.
+
+Explicitly excluded from Phase 4:
+
+- automatic feeds and external source connectors;
+- production packages, storyboards, assets, media generation or media QA;
+- publication, analytics, learning and production authentication;
+- hidden fallbacks, automatic provider calls or Phase 5 execution.
 
 ## Phase 5 - Production Package And QA
 

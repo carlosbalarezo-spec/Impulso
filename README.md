@@ -23,9 +23,8 @@ P3-AI-002 adds safe readiness for one user-selected real provider: a no-private-
 data Lane A smoke, minimum-context consent for a newly created Profile, exact
 usage/cost/latency diagnostics, PostgreSQL audit evidence, and the required
 restart and human-quality protocols. Core tests stay credential-free. Enter an
-API key only in the local BYOK form—never in chat or a command argument. The
-[P3-AI-002 closure report](docs/p3-ai-002-closure-report.md) remains open until
-real technical and human evidence exists.
+API key only in the local BYOK form—never in chat or a command argument. Its
+technical gate is closed in the [P3-AI-002 closure report](docs/p3-ai-002-closure-report.md).
 
 IMPULSO is being refounded as a production-grade agentic platform whose primary
 architectural unit is a typed, stateful, observable execution graph. Agents are
@@ -33,10 +32,12 @@ constrained workers assigned to graph nodes; the graph owns control flow, state,
 branching, retries, budgets, checkpoints, human review, recovery, auditability,
 provenance, and termination.
 
-The local repository is the source of truth. Phases 1–3, P3-OG-001, Alpha 0.1,
-P3-AI-001, and P3-UX-001 are implemented in their dedicated history; P3-AI-002
-technical readiness is prepared but its two live closure stages remain open.
-Phase 4 has not begun and requires explicit user authorization.
+The local repository is the source of truth. Phases 1–4 are implemented in
+their dedicated history. The closed Phase 4 implementation adds the
+graph-backed editorial vertical slice, PostgreSQL persistence, human
+ReviewTasks, provenance-safe claims and citations, immutable approved
+ScriptVersions, and the editorial radial workspace. Its passed repository gate
+is recorded in the [Phase 4 closure report](docs/phase-4-closure-report.md).
 
 ## Phase 0 Status
 
@@ -131,21 +132,27 @@ npm.cmd run test:video
 npm.cmd run test:sources
 npm.cmd run test:model-gateway
 npm.cmd run test:live-provider-validation
+npm.cmd run test:editorial-workflow
+npm.cmd run test:editorial-workflow-app
+npm.cmd run test:editorial-workflow-postgres
 npm.cmd run lint:model-gateway
 npm.cmd run lint:live-provider-validation
+npm.cmd run lint:editorial-workflow
 npm.cmd run scan:model-gateway-sensitive-logs
+npm.cmd run scan:editorial-workflow-sensitive-logs
 npx.cmd tsc --noEmit
 npm.cmd run lint
 npm.cmd run build
 ```
 
-On this host, the sandboxed `tsx` runner can fail with `spawn EPERM`; the same
-test commands were validated outside the sandbox when needed. FFmpeg and
-FFprobe are not currently available on the Windows PATH, so video media and E2E
-tests that require them fail before exercising assertions.
+On this host, the sandboxed `tsx` runner can fail with `spawn EPERM`; the Phase
+4 final lanes were rerun successfully with the required punctual local
+authorization. FFmpeg and FFprobe are not currently available on the Windows
+PATH, so future video media and E2E lanes that require them need a separately
+prepared environment.
 
 ## Phase Gate
 
-P3-AI-002 does not authorize Phase 4, editorial workflows, source discovery,
-scripts, video, publishing, analytics, learning, or the future editorial radial
-workspace.
+Phase 4 is technically closed. Phase 5 remains unstarted: production packages,
+storyboards, asset manifests, media generation/QA, publication, analytics, and
+learning are not authorized.

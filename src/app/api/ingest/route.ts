@@ -1,11 +1,14 @@
-import { NextResponse } from 'next/server';
-import { ingestAllFeeds } from '@/lib/sources/ingest';
+import { NextResponse, type NextRequest } from 'next/server';
+import { commandBody, editorialContext, editorialErrorResponse } from '../editorial-workflow/shared';
 
-export async function POST() {
+export const runtime = 'nodejs';
+
+export async function POST(request: NextRequest) {
   try {
-    const result = await ingestAllFeeds();
-    return NextResponse.json(result);
-  } catch (error: unknown) {
-    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Ingest request failed' }, { status: 500 });
+    const { actor, application, persistence } = await editorialContext(request, 'owner');
+    const workspace = await application.startRun(actor, await commandBody(request));
+    return NextResponse.json({ ok: true, persistence, workspace }, { status: 201 });
+  } catch (error) {
+    return editorialErrorResponse(error);
   }
 }

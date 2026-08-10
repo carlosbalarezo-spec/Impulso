@@ -366,7 +366,7 @@ async function migrationTests(): Promise<void> {
   try {
     const migrator = new ProfileAnamnesisPostgresMigrator(database);
     const clean = await migrator.migrate();
-    assert.equal(clean.applied.length, 9);
+    assert.equal(clean.applied.length, 10);
     pass('migration on a clean real PostgreSQL schema');
     const repeated = await migrator.migrate();
     assert.deepEqual(repeated.applied.map((record) => record.id), clean.applied.map((record) => record.id));
@@ -378,6 +378,13 @@ async function migrationTests(): Promise<void> {
     );
     assert.equal(jsonb.rows[0]?.type, 'jsonb');
     pass('migration creates real JSONB storage');
+    const editorialJsonb = await database.query<{ type: string }>(
+      `SELECT data_type AS type FROM information_schema.columns
+       WHERE table_schema=current_schema() AND table_name='editorial_documents'
+         AND column_name='document_json'`,
+    );
+    assert.equal(editorialJsonb.rows[0]?.type, 'jsonb');
+    pass('updated migration path creates the Phase 4 editorial JSONB aggregate');
   } finally {
     await database.close();
   }

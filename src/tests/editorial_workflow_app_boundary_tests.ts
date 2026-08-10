@@ -1,0 +1,85 @@
+import assert from 'assert/strict';
+import fs from 'fs';
+import path from 'path';
+
+const read = (relative: string) => fs.readFileSync(path.join(process.cwd(), relative), 'utf8');
+const canonicalRoute = read('src/app/api/editorial-workflow/route.ts');
+const sharedRoute = read('src/app/api/editorial-workflow/shared.ts');
+const client = read('src/app/editorial/editorial-workspace.tsx');
+const css = read('src/app/editorial/editorial-workspace.module.css');
+const ingest = read('src/app/api/ingest/route.ts');
+const candidates = read('src/app/api/candidates/route.ts');
+const notes = read('src/app/api/editorial-packages/route.ts');
+const scripts = read('src/app/api/scripts/route.ts');
+const scriptById = read('src/app/api/scripts/[id]/route.ts');
+const noteById = read('src/app/api/editorial-packages/[id]/route.ts');
+const validation = read('src/lib/editorial-workflow/validation.ts');
+
+const checks: Array<[string, () => void]> = [
+  ['closed command allowlist', () => {
+    for (const action of ['start_editorial_run', 'resolve_corroboration', 'resolve_editorial_review', 'resolve_script_review']) assert.match(canonicalRoute, new RegExp(action));
+    assert.match(canonicalRoute, /EDITORIAL_COMMAND_NOT_ALLOWED/);
+  }],
+  ['HTTP command routing is separate from ReviewTask action', () => {
+    assert.match(canonicalRoute, /body\.command/);
+    assert.match(client, /JSON\.stringify\(\{ command: commandName, \.\.\.payload \}\)/);
+    assert.doesNotMatch(canonicalRoute, /body\.action === 'resolve_/);
+  }],
+  ['server-owned actor boundary', () => {
+    assert.match(sharedRoute, /resolveEditorialActor/);
+    assert.doesNotMatch(canonicalRoute, /tenantId|userId|roles/);
+  }],
+  ['manual imports cannot self-assert human verification', () => {
+    assert.match(validation, /manual source imports must begin as manual_unverified/);
+    assert.match(client, /verificationStatus: 'manual_unverified'/);
+    assert.match(client, /ReviewTask registre la verificación humana/);
+  }],
+  ['legacy JSON authority retired', () => {
+    for (const route of [ingest, candidates, notes, scripts]) assert.doesNotMatch(route, /@\/lib\/db|updateCandidateStatus|ingestAllFeeds|db\.json/);
+  }],
+  ['queries remain read-only projections', () => {
+    assert.doesNotMatch(candidates, /export async function POST|export async function PATCH/);
+    assert.doesNotMatch(notes, /export async function POST|updateEditorialPackage/);
+    assert.doesNotMatch(scripts, /export async function POST/);
+  }],
+  ['legacy review facades bind the resource path to the scoped run', () => {
+    assert.match(scriptById, /run\.scriptDraftId !== id/);
+    assert.match(noteById, /run\.editorialNoteId !== id/);
+  }],
+  ['navigation does not execute graph commands', () => {
+    assert.match(client, /Navegación radial · no ejecuta nodos/);
+    assert.doesNotMatch(client, /onRoot=.*command\(|onChild=.*command\(/);
+  }],
+  ['accessible radial and equivalent list', () => {
+    assert.match(client, /aria-label="Lista equivalente de rutas editoriales"/);
+    assert.match(client, /aria-current/);
+    assert.match(client, /aria-label="Ruta editorial"/);
+    assert.match(css, /focus-visible/);
+    assert.match(css, /prefers-reduced-motion/);
+  }],
+  ['safe rendering and outbound links', () => {
+    assert.doesNotMatch(client, /dangerouslySetInnerHTML|innerHTML/);
+    assert.match(client, /rel="noreferrer"/);
+  }],
+  ['mock evidence remains visibly labeled', () => {
+    assert.match(client, /SIMULADO/);
+    assert.match(client, /data-mock=\{source\.mock\}/);
+  }],
+  ['Phase 5 and 6 routes remain unavailable', () => {
+    assert.match(client, /Fuera del alcance actual/);
+    assert.match(client, /Seleccionarla no ejecuta nodos ni crea datos/);
+  }],
+  ['human reviews are separate commands', () => {
+    assert.match(client, /resolve_corroboration/);
+    assert.match(client, /resolve_editorial_review/);
+    assert.match(client, /resolve_script_review/);
+  }],
+  ['mobile and desktop layouts are explicit', () => {
+    assert.match(css, /max-width:960px/);
+    assert.match(css, /max-width:520px/);
+    assert.match(css, /min-height:44px/);
+  }],
+];
+
+for (const [name, check] of checks) { check(); console.log(`[PASS] ${name}`); }
+console.log(`Phase 4 application/UI boundary tests: ${checks.length} passed, 0 failed.`);

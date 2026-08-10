@@ -18,7 +18,7 @@ const DEVELOPMENT_OWNER: ActorScope = {
 const DEVELOPMENT_REVIEWER: ActorScope = {
   tenantId: 'tenant-demo',
   userId: 'identity-reviewer-demo',
-  roles: ['identity_reviewer'],
+  roles: ['identity_reviewer', 'editorial_reviewer', 'script_reviewer'],
 };
 
 const ALPHA_OWNER: ActorScope = {
@@ -30,7 +30,7 @@ const ALPHA_OWNER: ActorScope = {
 const ALPHA_REVIEWER: ActorScope = {
   tenantId: ALPHA_OWNER.tenantId,
   userId: 'identity-reviewer-alpha-local',
-  roles: ['identity_reviewer'],
+  roles: ['identity_reviewer', 'editorial_reviewer', 'script_reviewer'],
 };
 
 export class DevelopmentDemoActorResolver implements ActorResolver {

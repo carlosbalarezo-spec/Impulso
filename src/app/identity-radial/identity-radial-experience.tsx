@@ -280,8 +280,11 @@ function AnamnesisAction({
   if (projection.approvedIdentity) {
     return (
       <section className={`${styles.anamnesisDock} ${styles.approvedDock}`}>
-        <div><p className={styles.eyebrow}>Versión humana durable</p><h2>Identidad aprobada · versión {projection.approvedIdentity.version}</h2><p>El perfil puede ser elegible para un espacio editorial futuro. Ese ciclo no forma parte de Alpha 0.3.</p></div>
-        <span>● Aprobado</span>
+        <div><p className={styles.eyebrow}>Versión humana durable</p><h2>Identidad aprobada · versión {projection.approvedIdentity.version}</h2><p>Este perfil es elegible para el ciclo editorial de Fase 4, que conserva la IdentityVersion aprobada como puerta de entrada.</p></div>
+        <div>
+          <span>● Aprobado</span>
+          <a href={`/editorial?profileId=${encodeURIComponent(projection.profile.id)}`}>Abrir ciclo editorial</a>
+        </div>
       </section>
     );
   }

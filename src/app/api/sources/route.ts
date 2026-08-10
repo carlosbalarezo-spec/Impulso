@@ -1,10 +1,15 @@
-import { NextResponse } from 'next/server';
-import { SOURCE_REGISTRY } from '@/lib/sources/sourceRegistry';
+import { NextResponse, type NextRequest } from 'next/server';
+import { editorialContext, editorialErrorResponse, requireProfileId } from '../editorial-workflow/shared';
 
-export async function GET() {
+export const runtime = 'nodejs';
+
+export async function GET(request: NextRequest) {
   try {
-    return NextResponse.json({ success: true, sources: SOURCE_REGISTRY });
-  } catch (error: unknown) {
-    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Source registry request failed' }, { status: 500 });
+    const profileId = requireProfileId(request);
+    const { actor, application } = await editorialContext(request, 'owner');
+    const workspace = await application.retrieveWorkspace(actor, profileId);
+    return NextResponse.json({ ok: true, sources: workspace.sources });
+  } catch (error) {
+    return editorialErrorResponse(error);
   }
 }
