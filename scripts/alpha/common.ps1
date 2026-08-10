@@ -196,6 +196,7 @@ function Set-AlphaApplicationEnvironment([pscustomobject]$Settings, [ValidateSet
   $env:PROFILE_ANAMNESIS_PERSISTENCE = 'postgres'
   $env:PROFILE_ANAMNESIS_DEVELOPMENT_DEMO = 'true'
   $env:PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO = 'true'
+  $env:PROFILE_ANAMNESIS_UAT_LOCAL_DEMO = 'true'
   $env:PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO = 'true'
   $env:PROFILE_ANAMNESIS_LIVE_PROVIDER_VALIDATION = 'true'
   $env:PROFILE_ANAMNESIS_DATABASE_URL = "postgresql://$($Settings.DatabaseUser):$($Settings.DatabasePassword)@127.0.0.1:$($Settings.DatabasePort)/$($Settings.DatabaseName)"

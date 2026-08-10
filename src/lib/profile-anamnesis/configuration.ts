@@ -12,6 +12,7 @@ export interface ProfileAnamnesisConfiguration {
   migrationMode: ProfileAnamnesisMigrationMode;
   developmentDemoActor: boolean;
   alphaLocalDemo: boolean;
+  uatLocalDemo?: boolean;
   deterministicModelDemo: boolean;
   liveProviderValidation: boolean;
 }
@@ -31,6 +32,11 @@ export function readProfileAnamnesisConfiguration(
     environment.PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO,
     false,
     'PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO',
+  );
+  const uatLocalDemo = parseBoolean(
+    environment.PROFILE_ANAMNESIS_UAT_LOCAL_DEMO,
+    false,
+    'PROFILE_ANAMNESIS_UAT_LOCAL_DEMO',
   );
   const deterministicModelDemo = parseBoolean(
     environment.PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO,
@@ -73,6 +79,9 @@ export function readProfileAnamnesisConfiguration(
   if (alphaLocalDemo && persistence !== 'postgres') {
     throw configurationError('Alpha 0.2 local demo requires PostgreSQL persistence and never falls back to memory');
   }
+  if (uatLocalDemo && (!alphaLocalDemo || !developmentDemoActor || persistence !== 'postgres')) {
+    throw configurationError('Local UAT requires the PostgreSQL Alpha demo with its server-owned actor');
+  }
   if (mode === 'production' && deterministicModelDemo) {
     throw configurationError('Production cannot enable the deterministic model demo');
   }
@@ -97,6 +106,7 @@ export function readProfileAnamnesisConfiguration(
     migrationMode,
     developmentDemoActor,
     alphaLocalDemo,
+    uatLocalDemo,
     deterministicModelDemo,
     liveProviderValidation,
   };

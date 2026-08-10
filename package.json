@@ -53,6 +53,7 @@
     "alpha:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/alpha/stop.ps1",
     "alpha:reset": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/alpha/reset.ps1",
     "alpha:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/alpha/smoke.ps1",
+    "alpha:uat:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/alpha/uat-smoke.ps1",
     "alpha:live:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/alpha/live-status.ps1",
     "alpha:live:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/alpha/live-smoke.ps1",
     "alpha:live:report": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/alpha/live-report.ps1",

@@ -8,6 +8,8 @@ import { GraphKernelError } from '../lib/graph-kernel';
 import {
   ALPHA_DEMO_OWNER,
   ALPHA_DEMO_REVIEWER,
+  UAT_DEMO_OWNER,
+  UAT_DEMO_REVIEWER,
   createActorResolver,
   readProfileAnamnesisConfiguration,
 } from '../lib/profile-anamnesis';
@@ -41,6 +43,7 @@ async function main(): Promise<void> {
   assert.match(read(path.join('scripts', 'alpha', 'web.ps1')), /--hostname 127\.0\.0\.1/);
   assert.match(common, /--pull never/);
   assert.match(common, /PROFILE_ANAMNESIS_DETERMINISTIC_MODEL_DEMO = 'true'/);
+  assert.match(common, /PROFILE_ANAMNESIS_UAT_LOCAL_DEMO = 'true'/);
   pass('PostgreSQL and web bindings are loopback-only and setup never pulls implicitly');
 
   assert.match(common, /RandomNumberGenerator/);
@@ -138,6 +141,22 @@ async function main(): Promise<void> {
   assert.equal(ALPHA_DEMO_OWNER.tenantId, ALPHA_DEMO_REVIEWER.tenantId);
   pass('Alpha owner and reviewer remain server-owned in one isolated tenant');
 
+  const uatConfiguration = readProfileAnamnesisConfiguration({
+    PROFILE_ANAMNESIS_MODE: 'development',
+    PROFILE_ANAMNESIS_PERSISTENCE: 'postgres',
+    PROFILE_ANAMNESIS_DATABASE_URL: 'postgresql://local.invalid/alpha',
+    PROFILE_ANAMNESIS_DEVELOPMENT_DEMO: 'true',
+    PROFILE_ANAMNESIS_ALPHA_LOCAL_DEMO: 'true',
+    PROFILE_ANAMNESIS_UAT_LOCAL_DEMO: 'true',
+  });
+  const uatResolver = createActorResolver(uatConfiguration);
+  assert.deepEqual(await uatResolver.resolve(injectedActorRequest, 'owner'), UAT_DEMO_OWNER);
+  assert.deepEqual(await uatResolver.resolve(injectedActorRequest, 'reviewer'), UAT_DEMO_REVIEWER);
+  assert.equal(UAT_DEMO_OWNER.tenantId, 'UAT-CALI-20260810');
+  assert.equal(UAT_DEMO_OWNER.tenantId, UAT_DEMO_REVIEWER.tenantId);
+  assert.notEqual(UAT_DEMO_OWNER.tenantId, ALPHA_DEMO_OWNER.tenantId);
+  pass('UAT uses an explicit server-owned tenant and cannot inherit the preserved Alpha profile');
+
   const route = read(path.join('src', 'app', 'api', 'profile-anamnesis', 'route.ts'));
   assert.doesNotMatch(route, /body\.(?:actor|tenantId|userId|roles)/);
   assert.match(route, /interviewEngine: 'deterministic_demo_or_byok'/);
@@ -149,13 +168,14 @@ async function main(): Promise<void> {
   assert.match(route, /Alpha 0\.3 Live Intelligence Pilot/);
   assert.match(client, /persistenceLabel\(state\.environment\.persistence\)/);
   assert.match(client, /gateway BYOK configurable/);
+  assert.match(client, /environment\?\.contextLabel/);
   assert.match(experience, /Guardar y continuar/);
   assert.match(client, /Detalle diagnóstico/);
   assert.match(experience, /providerDataConsent/);
   assert.match(experience, /contexto de entrevista relevante/);
   pass('browser readiness reports Alpha 0.3 mode, persistence, consent, interview status, resume, and diagnostics');
 
-  console.log('Alpha 0.3 readiness tests: 13 passed, 0 failed.');
+  console.log('Alpha 0.3 readiness tests: 14 passed, 0 failed.');
 }
 
 function confirmedResetSimulation(): void {

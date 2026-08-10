@@ -160,6 +160,7 @@ function browserEnvironment(configuration: ReturnType<typeof readProfileAnamnesi
     interviewEngine: 'deterministic_demo_or_byok' as const,
     serverOwnedActor: configuration.developmentDemoActor,
     liveProviderValidation: configuration.liveProviderValidation,
+    contextLabel: configuration.uatLocalDemo ? 'UAT-CALI-20260810' : undefined,
   };
 }
 

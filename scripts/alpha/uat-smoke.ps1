@@ -1,0 +1,93 @@
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+try {
+  $settings = Get-AlphaSettings
+  Assert-AlphaDockerAvailable
+  if (-not (Test-AlphaWebHealth $settings)) {
+    throw 'The canonical Alpha web application is not healthy.'
+  }
+
+  $baseUrl = "http://127.0.0.1:$($settings.WebPort)"
+  $health = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile-anamnesis/health" -TimeoutSec 10
+  $state = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile-anamnesis" -TimeoutSec 10
+  $root = Invoke-WebRequest -UseBasicParsing -Method Get -Uri $baseUrl -TimeoutSec 10
+
+  if ($health.ok -ne $true -or $health.environment.persistence -ne 'postgres') {
+    throw 'Alpha health did not confirm PostgreSQL authority.'
+  }
+  if ($state.environment.contextLabel -ne 'UAT-CALI-20260810') {
+    throw 'The active application actor is not the authorized UAT context.'
+  }
+  if (@($state.profiles).Count -ne 1 -or $state.profiles[0].name -ne 'UAT-CALI-20260810') {
+    throw 'The UAT actor must expose exactly the prepared synthetic profile.'
+  }
+  if ($state.projection.profile.tenantId -ne 'UAT-CALI-20260810' -or
+      $state.projection.profile.ownerUserId -ne 'UAT-CALI-20260810-owner') {
+    throw 'The prepared profile is outside the authorized UAT tenant/user scope.'
+  }
+  if ([int]$root.StatusCode -ne 200) {
+    throw 'The browser entry route is not available.'
+  }
+
+  $protectedSql = @"
+WITH protected AS (
+  SELECT document_json
+  FROM profile_anamnesis_documents
+  WHERE tenant_id = 'tenant-alpha-0-1-local'
+)
+SELECT jsonb_build_object(
+  'profileName', document_json->'profiles'->0->>'name',
+  'identityVersion', (document_json->'identityVersions'->0->>'version')::integer,
+  'turns', jsonb_array_length(document_json->'turns'),
+  'evidence', jsonb_array_length(document_json->'evidence'),
+  'hypotheses', jsonb_array_length(document_json->'hypotheses'),
+  'gaps', jsonb_array_length(document_json->'gaps'),
+  'activeContradictions', (
+    SELECT count(*)
+    FROM jsonb_array_elements(document_json->'contradictions') AS contradiction
+    WHERE contradiction->>'status' = 'active'
+  ),
+  'identityHash', document_json->'identityVersions'->0->>'identityHash',
+  'updatedAt', document_json->'profiles'->0->>'updatedAt'
+)::text
+FROM protected;
+"@
+  $protectedJson = (& docker exec $settings.ContainerName psql -U $settings.DatabaseUser -d $settings.DatabaseName -t -A -v ON_ERROR_STOP=1 -c $protectedSql)
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($protectedJson)) {
+    throw 'The protected Alpha profile could not be verified read-only.'
+  }
+  $protected = $protectedJson | ConvertFrom-Json
+  $expected = [ordered]@{
+    profileName = 'Dato contra relato'
+    identityVersion = 1
+    turns = 3
+    evidence = 8
+    hypotheses = 8
+    gaps = 11
+    activeContradictions = 0
+    identityHash = 'b3b836cd41b3f8642036ff2ff8650e0239efa7b6fa99d81d2c3120cec6b84910'
+    updatedAt = '2026-08-06T01:58:34.434Z'
+  }
+  foreach ($key in $expected.Keys) {
+    if ([string]$protected.$key -ne [string]$expected[$key]) {
+      throw "Protected Alpha profile invariant failed: $key"
+    }
+  }
+
+  [ordered]@{
+    ok = $true
+    context = $state.environment.contextLabel
+    profile = $state.projection.profile.name
+    profileId = $state.projection.profile.id
+    profileStatus = $state.projection.profile.status
+    persistence = $health.environment.persistence
+    url = $baseUrl
+    protectedProfile = $protected
+    checks = 10
+    mutations = 0
+  } | ConvertTo-Json -Depth 4
+  exit 0
+} catch {
+  Write-Error $_.Exception.Message
+  exit 1
+}

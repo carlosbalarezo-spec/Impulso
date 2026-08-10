@@ -31,6 +31,7 @@ export async function GET() {
         interviewEngine: 'deterministic_demo_or_byok',
         serverOwnedActor: configuration.developmentDemoActor,
         liveProviderValidation: configuration.liveProviderValidation,
+        contextLabel: configuration.uatLocalDemo ? 'UAT-CALI-20260810' : undefined,
       },
     }, { status: health.ok ? 200 : 503 });
   } catch (error) {

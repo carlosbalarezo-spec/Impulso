@@ -20,6 +20,7 @@ interface BrowserEnvironment {
   interviewEngine: 'deterministic_demo_or_byok';
   serverOwnedActor: boolean;
   liveProviderValidation: boolean;
+  contextLabel?: string;
 }
 
 interface UiError { ok: false; error: { code: string; message: string } }
@@ -168,8 +169,8 @@ export default function ProfileAnamnesisClient() {
         <div className={styles.environmentNote} aria-label="Entorno Alpha local">
           <span aria-hidden="true" />
           <div>
-            <strong>{state.environment?.label ?? 'Verificando entorno local'}</strong>
-            <small>{state.environment ? `${persistenceLabel(state.environment.persistence)} · gateway BYOK configurable · Anamnesis antes del ciclo editorial` : 'Comprobando persistencia…'}</small>
+            <strong>{state.environment?.contextLabel ?? state.environment?.label ?? 'Verificando entorno local'}</strong>
+            <small>{state.environment ? `${state.environment.label} · ${persistenceLabel(state.environment.persistence)} · gateway BYOK configurable · Anamnesis antes del ciclo editorial` : 'Comprobando persistencia…'}</small>
           </div>
         </div>
       </header>
