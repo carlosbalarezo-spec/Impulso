@@ -1,6 +1,6 @@
 # ADR 0005: Identity radial navigation is a read-only projection
 
-- Status: accepted for P3-UX-001
+- Status: superseded by ADR-008 on 2026-08-11
 - Date: 2026-08-08
 
 ## Context
@@ -26,6 +26,10 @@ query contracts.
   interaction and accessibility.
 
 ## Consequences
+
+Historical note: this decision governed P3-UX-001 and remains as implementation
+history. IMP-CX-0006 rejects the radial presentation itself; its valid domain,
+evidence and ReviewTask boundaries remain preserved under ADR-008.
 
 The radial system is reusable for Identity without becoming a generic workflow
 engine. Domain schema changes must update typed configuration and projection

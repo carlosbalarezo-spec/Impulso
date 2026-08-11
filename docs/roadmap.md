@@ -2,6 +2,25 @@
 
 ## Active Authorization
 
+IMP-CX-0006 realigns the active product around recurring editorial operations.
+The default question is **“¿Qué vamos a publicar hoy?”** Identity is occasional
+setup; it is not the recurring home and does not block editorial-core roadmap
+work once a minimum approved IdentityVersion exists. The active layers are:
+
+1. setup and identity;
+2. editorial operations;
+3. analytics-driven learning.
+
+The radial/ring interface direction is superseded by ADR-008 and is removed
+from active product code. Historical phase evidence below remains intact and
+describes what was built at the time; it is not current product direction.
+
+Current authorization is the IMP-CX-0006 vertical slice: conventional editorial
+shell, eligible-project routing, and one graph-backed candidate that can be
+created, restored, inspected, advanced or rejected at the first human gate.
+New identity-specific feature work is frozen unless required for security, data
+integrity or basic runtime stability.
+
 Phases 1–5 are technically closed. Phase 5 was completed on
 `codex/phase-5-production-qa` from the verified Phase 4 closure
 `99a6c48ecfde5583d1758ab42a032f89f6ead8ab`. Phase 6 has not begun and remains
@@ -24,7 +43,7 @@ provider-neutral, user/tenant-scoped model gateway, probe-gated provider/model
 configuration, BYOK security, normalized reasoning, structured evidence
 controls, budgets, and private synthetic evaluation on top of that baseline.
 
-P3-UX-001 builds Alpha 0.2 on the exact P3-AI-001 commit
+Historical milestone — P3-UX-001 built Alpha 0.2 on the exact P3-AI-001 commit
 `54ae9160d22aa54337e627a460685faf43d8bdad`. It adds a typed read-only Identity
 radial projection, deterministic geometry, child-ring navigation, contextual
 desktop/mobile detail, accessible controls, ReviewTask presentation, and
@@ -40,9 +59,10 @@ closed from sanitized Gemini and OpenRouter synthetic evidence. Private human
 Anamnesis and subjective quality scoring require separate authorization.
 
 RCG-001 established `D:\Impulso` as canonical, preserved `D:\Impulso II` as a
-read-only donor snapshot, and separated Profile Anamnesis from the editorial
-radial cycle. Phase 4 now implements Waves 4 and 5 in the canonical repository;
-the donor snapshot was not modified.
+read-only donor snapshot, and separated Profile Anamnesis from recurring
+editorial operations. Its radial recommendation is superseded by ADR-008.
+Phase 4 implemented Waves 4 and 5 in the canonical repository; the donor
+snapshot was not modified.
 
 ## Phase 0 - Discovery And Architecture
 
@@ -152,8 +172,8 @@ Additional completed boundaries:
   capabilities behind provider/model/endpoint probes;
 - durable review suspension, revision, rejection, cancellation, and approval;
 - immutable identity versioning and supersession;
-- typed application services and an accessible Identity radial experience with
-  progressive disclosure;
+- typed application services and, historically, an Identity radial experience
+  later superseded by ADR-008;
 - focused domain/workflow, restoration, security, migration, and UI-boundary
   validation.
 - environment-validated production PostgreSQL composition with the real `pg`
@@ -172,7 +192,8 @@ Additional completed boundaries:
 
 Explicitly excluded from Phase 3, P3-UX-001, and P3-AI-002:
 
-- the future editorial radial navigation and every Phase 4 workflow;
+- every Phase 4 workflow (the historical radial presentation proposal is
+  superseded by ADR-008);
 - production authentication provider, voice, provider-funded billing, or other
   external integration beyond the explicitly configured BYOK model boundary.
 
@@ -203,8 +224,8 @@ Additional completed boundaries:
 - deterministic scoring and script drafting with zero external calls and zero cost;
 - immutable ScriptVersion hashing and approval provenance;
 - read-only projections plus allowlisted command services and retired JSON authority;
-- eight-root command-free radial navigation with equivalent list controls,
-  breadcrumbs, mobile/desktop behavior and explicit Phase 5/6 unavailable states.
+- a historical eight-root radial navigation experiment, superseded and removed
+  from the active product by ADR-008.
 
 Explicitly excluded from Phase 4:
 
@@ -241,8 +262,8 @@ Additional completed boundaries:
 - fourteen media/transcript/citation/asset/brand/disclosure QA controls;
 - failed-QA resubmission loop and immutable ApprovedMediaVersion;
 - migration 0011, PostgreSQL reconstruction and exact scope isolation;
-- `Visualizar` and production `Verificar` projections in the command-free
-  responsive radial workspace;
+- `Visualizar` and production `Verificar` projections, now surfaced in the
+  conventional editorial workspace established by ADR-008;
 - canonical FFmpeg/ffprobe and video regression validation.
 
 Explicitly excluded from Phase 5:
@@ -264,7 +285,7 @@ Implemented boundaries:
 - PostgreSQL-authoritative `User → Membership → Impulse → Profile(s)` catalog;
 - explicit unclaimed legacy container and owner-verification claim procedure;
 - `LOCAL`, `DRIVE` and `HYBRID` file-repository ports and portable manifests;
-- authentic layered radial state with same-level rotation, immediate-parent arc, terminal content, breadcrumb and browser back;
+- historical layered radial state, superseded and removed by IMP-CX-0006;
 - migration 0012, real PostgreSQL, security, responsive QA and external-configuration guide.
 
 Pending before any later roadmap activity: personal acceptance of this UAT
@@ -283,6 +304,23 @@ Purpose:
 - metrics ingestion;
 - normalized analytics;
 - profile learning.
+
+### Next authorized vertical slice after IMP-CX-0006
+
+**Entry criteria:** one real candidate has passed the first editorial decision,
+its sources/evidence and audit trail are durable, and an approved IdentityVersion
+remains active.
+
+**Scope:** finish evidence review and approved script; derive explicit TikTok,
+Reels, Shorts and YouTube adaptations; build an approved/exportable production
+package; record export/publication intent without claiming a live publication;
+accept a later verified metric set.
+
+**Exit criteria:** one candidate is traceable end to end as candidate → evidence
+→ approved ScriptVersion → platform adaptations → approved export package →
+measured result, with human gates and separate content/evidence/production/
+publication/analytics states. Identity refinement is not an entry task or exit
+criterion.
 
 ## Phase 7 - Continuous Discovery And External Integrations
 

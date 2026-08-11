@@ -1,5 +1,9 @@
 # ADR-007 — Entrada, identidad, repositorios y profundidad radial
 
+Status: partially superseded by ADR-008 on 2026-08-11. Authentication,
+membership, PostgreSQL authority and repository decisions remain accepted; the
+radial presentation decision is superseded.
+
 Estado: aceptada, 2026-08-10.
 
 Se adopta PostgreSQL como autoridad operacional y un puerto de identidad cuyo primer adaptador es Firebase Authentication. La sesión de aplicación permanece separada del token Firebase. Las membresías, no el proveedor externo, determinan acceso a un Impulse.

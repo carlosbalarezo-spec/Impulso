@@ -1,31 +1,92 @@
 # Product Brief — IMPULSO
 
-## 1. Visión del Producto
-**IMPULSO** es una mesa editorial inteligente y supervisada diseñada para Salvador, con el fin de unificar la estrategia y creación de contenido para sus cuentas de TikTok e Instagram (enfoque 9:16 vertical).
+## 1. Visión del producto
 
-La aplicación ayuda a Salvador a responder la pregunta diaria fundamental:
-> ¿Qué tema deportivo reciente merece que Salvador comente hoy, por qué importa, qué ángulo psicológico tiene y cómo se convierte en un video corto responsable, claro y publicable?
+IMPULSO es un sistema operativo editorial supervisado, secuencial y
+semiautomatizado para creadores que producen contenido audiovisual recurrente.
+Su punto de partida habitual es una pregunta concreta:
 
-No se trata de publicar de forma automatizada, sino de proveer una herramienta de pensamiento estructurado, análisis crítico y scoring de idoneidad editorial.
+> ¿Qué vamos a publicar hoy?
 
-## 2. Pilares de Contenido
-- **Deporte y Gestión**: Decisiones en atletas, economía del deporte, liderazgo, gestión de entidades y dinámicas de equipo.
-- **Mente y Rendimiento**: Psicología deportiva, salud mental bajo la presión de competencia, disciplina, resiliencia y el impacto de la frustración.
-- **Entorno del Atleta**: El rol de la familia, entrenadores y el entorno social en el desarrollo de la carrera deportiva.
+El producto ayuda a convertir señales y fuentes reales en candidatos
+editoriales, evidencia trazable, guiones revisados, paquetes de producción,
+publicaciones verificables y aprendizaje medido. La automatización prepara,
+ordena y propone; una persona conserva la autoridad sobre fuentes, claims,
+decisiones editoriales, aprobaciones de producción y publicación.
 
-## 3. Flujo del Sistema
-1. **Radar Real Controlado**: Consume feeds RSS públicos y oficiales en tres idiomas (Español, Inglés, Alemán) de fuentes con reputación periodística (BBC, The Guardian, DW, El País, Sportschau, Kicker, Marca, AS).
-2. **Carga Manual Protegida**: Permite a Salvador registrar links manuales de redes sociales (TikTok/Instagram) u otros portales, guardando únicamente la URL y notas editoriales como referencia transformativa (sin scraping agresivo ni descarga de material con propiedad intelectual).
-3. **Ranking y Selección**: Evalúa cada tema de 0 a 100 con criterios ponderados y penalizaciones por rumor, difamación, falta de fecha, antigüedad superior a 5 días, o URLs manuales pendientes de revisión.
-4. **Ficha Editorial**: Desarrolla el análisis en profundidad con contraargumentos y directrices de cumplimiento ético.
-5. **Generador de Guiones**: Produce tres variantes de guion (30s, 60s, 90s) estructuradas con gancho, desarrollo, ejemplo y llamado a la acción (CTA).
-6. **Plan de Overlay**: Visualiza la disposición del video vertical (9:16) con overlays de texto, citas de fuentes y posición de Salvador.
-7. **Cola de Aprobación**: Permite el seguimiento del estado de producción (Preseleccionada -> Guion Generado -> Listo para Grabar -> Grabado -> Editado -> Aprobado -> Publicado). Bloquea la aprobación final de temas manuales no verificados.
-8. **Analytics Manual**: Permite registrar el rendimiento del video para aprender y retroalimentar futuras sugerencias.
+## 2. Modelo de producto
 
-## 4. Arquitectura y Persistencia de Datos
-El MVP está diseñado bajo Next.js utilizando TypeScript para mayor robustez en el tipado. 
-- **Persistencia**: La persistencia de datos local actual se maneja mediante un archivo JSON plano estructurado en el sistema de archivos (`data/db.json`).
-- **Propósito**: Facilitar la portabilidad rápida en Windows, eliminando las dependencias nativas complejas que exigen SQLite o bases de datos externas en la fase inicial del proyecto.
-- **Transición**: Se han desacoplado todas las consultas mediante un módulo de base de datos (`src/lib/db.ts`) con interfaces estándar, permitiendo que la transición a SQLite o Postgres se realice de manera transparente en la siguiente fase de desarrollo.
+IMPULSO tiene tres capas:
 
+1. **Configuración e identidad.** Onboarding ocasional para definir propósito,
+   audiencia, voz, posicionamiento, principios, límites e identidad visual. Se
+   completa normalmente una vez por Profile y se reabre solo ante evidencia
+   analítica sostenida de desajuste y una decisión humana explícita.
+2. **Operaciones editoriales.** Núcleo recurrente: monitoreo → candidatos →
+   evidencia → guiones → producción → publicación.
+3. **Bucle de aprendizaje.** Ingesta de resultados, comparación con objetivos y
+   ajustes del siguiente ciclo. La reconsideración de identidad es una salida
+   excepcional, no el destino normal de la analítica.
+
+La interfaz circular/radial fue retirada como dirección de producto. La
+información se organiza mediante navegación convencional, colas, fichas,
+estados y acciones siguientes. Git y los informes históricos conservan la
+evidencia del experimento; el producto activo no conserva una vista radial
+alternativa.
+
+## 3. Flujo operativo y autoridades humanas
+
+1. **Radar:** registrar o ingerir fuentes con procedencia honesta.
+2. **Candidatos:** puntuar relevancia y riesgo sin presentar inferencias como
+   hechos.
+3. **Evidencia:** corroborar claims y mantener citas habladas y en pantalla.
+4. **Guiones:** preparar una nota y un guion; revisión editorial y de guion son
+   `ReviewTask` humanas.
+5. **Producción:** adaptar a cada plataforma, reunir assets, ejecutar QA y
+   obtener aprobación humana final.
+6. **Publicación:** exportar o publicar únicamente desde un paquete aprobado;
+   los conectores no disponibles deben mostrarse como tales.
+7. **Analítica:** ingerir métricas verificables, comparar resultados y proponer
+   el siguiente experimento editorial.
+
+El sistema puede automatizar ingestión autorizada, clasificación, scoring,
+preparación de borradores, validaciones y proyecciones. No puede elevar la
+confianza de una fuente, aprobar un claim, aprobar un guion o pieza, publicar,
+ni cambiar la identidad activa sin el rol humano y la puerta correspondiente.
+
+## 4. Estados separados
+
+- **Contenido:** registrado, candidato, avanzado, rechazado o cancelado.
+- **Evidencia:** no verificada, fuente única, corroborada o controvertida.
+- **Producción:** planificada, con assets, renderizada, en QA o aprobada.
+- **Publicación:** no preparada, exportable, programada, publicada o fallida.
+- **Analítica:** pendiente, ingerida, normalizada, revisada o convertida en
+  aprendizaje aprobado.
+
+Un estado de una capa nunca implica automáticamente el de otra. En particular,
+un candidato avanzado no es un guion aprobado y una pieza aprobada no es una
+publicación confirmada.
+
+## 5. Arquitectura y persistencia
+
+PostgreSQL es la autoridad operacional. Los grafos versionados controlan
+transiciones, eventos, checkpoints, idempotencia y `ReviewTask`; las interfaces
+Next.js exponen proyecciones y comandos permitidos, no estados editables. Los
+repositorios de archivos locales o Drive son réplicas de artefactos y nunca
+sustituyen la autoridad operacional.
+
+Los datos de Profile e IdentityVersion existentes permanecen válidos. El perfil
+aprobado **“Dato contra relato”**, su historia de entrevista, evidencia,
+relaciones y hash no se regeneran ni se usan como fixture.
+
+## 6. Primer corte vertical medible
+
+El primer corte del realineamiento es operativo: desde un Profile elegible, una
+persona registra un candidato con fuente y evidencia reales, lo recupera tras
+recargar, inspecciona su estado y procedencia, y lo avanza o rechaza mediante la
+primera decisión editorial humana durable. Los estados posteriores se muestran
+solo cuando están implementados o como próximos con su prerrequisito explícito.
+
+El corte siguiente parte de un candidato avanzado y termina con un paquete de
+publicación exportable por plataforma, aprobado y listo para recibir un
+resultado medido; no incluye más refinamiento de identidad.

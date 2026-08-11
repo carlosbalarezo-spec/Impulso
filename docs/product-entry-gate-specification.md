@@ -22,6 +22,16 @@ Drive usa consentimiento OAuth separado con `drive.file`; el token de acceso per
 
 Los snapshots son exportaciones para portabilidad/recuperación. Nunca sustituyen el estado operacional PostgreSQL.
 
-## Estado radial
+## Destino de entrada vigente
 
-El radial es una máquina de estado local serializada en URL: `ring`, `inspect` y `focus`. Girar por flechas, touch o puntero cambia foco pero no profundidad ni dominio. El sector enfocado se orienta a las 3 en punto mediante el camino angular más corto. Al bajar, solo el padre inmediato se conserva como arco parcial; el resto de ancestros permanece únicamente en el breadcrumb. Una hoja activa contenido sin producir un anillo vacío. Atrás del navegador reconstruye profundidad y foco. `prefers-reduced-motion` elimina la dependencia de animación.
+IMP-CX-0006 conserva las decisiones de autenticación, membresía y repositorios de
+este gate, pero sustituye la presentación radial. Al abrir un Impulse con una
+IdentityVersion mínima aprobada, el destino habitual es el workspace editorial.
+Un Impulse sin Profile o sin identidad mínima aprobada entra al onboarding
+lineal. El catálogo sigue disponible para cambiar de Impulse, pero no es el home
+recurrente. Identidad queda en **“Identidad y configuración”** como superficie
+secundaria.
+
+El estado radial histórico (`ring`, `inspect`, `focus`) no forma parte del
+producto activo ni se conserva como alternativa. Git y ADR-007 retienen la
+evidencia histórica.
