@@ -164,16 +164,17 @@ async function main(): Promise<void> {
   assert.match(healthRoute, /persistence: configuration\.persistence/);
   assert.match(healthRoute, /interviewEngine: 'deterministic_demo_or_byok'/);
   const client = read(path.join('src', 'app', 'profile-anamnesis-client.tsx'));
-  const experience = read(path.join('src', 'app', 'identity-radial', 'identity-radial-experience.tsx'));
+  const configurationPanel = read(path.join('src', 'app', 'identity-configuration-panel.tsx'));
   assert.match(route, /Alpha 0\.3 Live Intelligence Pilot/);
   assert.match(client, /persistenceLabel\(state\.environment\.persistence\)/);
-  assert.match(client, /gateway BYOK configurable/);
+  assert.match(client, /configuración ocasional del Profile/);
   assert.match(client, /environment\?\.contextLabel/);
-  assert.match(experience, /Guardar y continuar/);
+  assert.match(configurationPanel, /Guardar y continuar/);
   assert.match(client, /Detalle diagnóstico/);
-  assert.match(experience, /providerDataConsent/);
-  assert.match(experience, /contexto de entrevista relevante/);
-  pass('browser readiness reports Alpha 0.3 mode, persistence, consent, interview status, resume, and diagnostics');
+  assert.match(configurationPanel, /providerDataConsent/);
+  assert.match(configurationPanel, /Configuración inicial/);
+  assert.match(configurationPanel, /Volver al trabajo editorial/);
+  pass('browser readiness reports Alpha 0.3 mode, persistence, consent, linear identity status, resume, and diagnostics');
 
   console.log('Alpha 0.3 readiness tests: 14 passed, 0 failed.');
 }

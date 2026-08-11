@@ -114,6 +114,48 @@ function source(title: string, sourceUrl: string, verified = false) {
   };
 }
 
+function realHamiltonCandidate(commandId: string, profileId = 'profile-real-candidate'): StartEditorialRunCommand {
+  return {
+    commandId,
+    profileId,
+    sources: [
+      {
+        title: "Hamilton's first Ferrari win a statement to himself and rest of F1",
+        sourceName: 'BBC Sport',
+        sourceUrl: 'https://www.bbc.com/sport/formula1/articles/c621q2l6lz5o?at_medium=RSS&at_campaign=rss',
+        publishedAt: '2026-06-14T19:29:34.000Z',
+        verificationStatus: 'manual_unverified',
+        evidenceKind: 'paraphrase',
+        evidenceText: 'BBC Sport informó que la victoria de Lewis Hamilton en Barcelona fue su primera con Ferrari y la describió como una reivindicación después de una etapa de dudas.',
+        mock: false,
+      },
+      {
+        title: '‘You always have it’: Hamilton breaks F1 Ferrari drought but admits he doubted himself',
+        sourceName: 'The Guardian Sport',
+        sourceUrl: 'https://www.theguardian.com/sport/2026/jun/14/you-always-have-it-hamilton-breaks-f1-ferrari-drought-but-admits-he-doubted-himself',
+        publishedAt: '2026-06-14T20:21:51.000Z',
+        verificationStatus: 'manual_unverified',
+        evidenceKind: 'paraphrase',
+        evidenceText: 'The Guardian informó que Hamilton terminó su sequía de victorias con Ferrari en España y reconoció que había dudado de su capacidad de volver a ganar.',
+        mock: false,
+      },
+    ],
+    claims: [{
+      text: 'Lewis Hamilton logró su primera victoria con Ferrari en Fórmula 1 en Barcelona y reconoció que había dudado de su capacidad de volver a ganar.',
+      evidenceIndexes: [0, 1],
+    }],
+    note: {
+      headline: 'Lo que una victoria no borra: rendimiento, duda y evidencia',
+      summary: 'Dos coberturas independientes describen la victoria de Hamilton con Ferrari y las dudas que él mismo expresó.',
+      whyItMatters: 'Permite hablar de confianza y rendimiento sin convertir una declaración personal en un diagnóstico psicológico.',
+      angle: 'Separar el dato deportivo, la declaración del piloto y la interpretación editorial.',
+      stance: 'La recuperación competitiva no prueba por sí sola una transformación psicológica completa.',
+      counterArgument: 'Una victoria sí puede funcionar como evidencia conductual de adaptación bajo presión, aunque no explique todo el proceso.',
+      safetyNotes: ['No diagnosticar a Hamilton ni atribuir causas clínicas a sus declaraciones.'],
+    },
+  };
+}
+
 async function start(f: Fixture, input = command()): Promise<EditorialWorkspaceProjection> {
   let workspace = await f.app.startRun(OWNER, input);
   const task = workspace.pendingReviews.find((candidate) => candidate.gateId === 'corroboration_gate');
@@ -185,6 +227,61 @@ test('eligible profile requires source verification before editorial review', as
   assert.equal(review(workspace, 'editorial_approval_gate').requiredRole, 'editorial_reviewer');
   assert(workspace.sources.every((record) => record.verifiedBy === REVIEWER.userId));
   assert(workspace.sources.every((record) => Boolean(record.verificationReviewTaskId)));
+});
+
+test('real candidate persists through reload and advances only after the first human evidence decision', async () => {
+  const f = await fixture();
+  let workspace = await f.app.startRun(OWNER, realHamiltonCandidate('real-candidate-advance-001'));
+  const candidateId = workspace.candidates[0].id;
+  const runId = workspace.runs[0].id;
+  const task = review(workspace, 'corroboration_gate');
+  assert.equal(workspace.candidates.length, 1);
+  assert.equal(workspace.sources.length, 2);
+  assert.equal(workspace.evidence.length, 2);
+  assert.equal(workspace.policyDecisions.length, 1);
+  assert(workspace.sources.every((item) => item.mock === false));
+  assert.equal(workspace.candidates[0].status, 'needs_corroboration');
+
+  workspace = await f.app.retrieveWorkspace(OWNER, workspace.profileId);
+  assert.equal(workspace.candidates[0].id, candidateId);
+  assert.equal(workspace.runs[0].id, runId);
+  assert.equal(review(workspace, 'corroboration_gate').id, task.id);
+
+  workspace = await f.app.resolveCorroboration(REVIEWER, {
+    commandId: 'real-candidate-review-advance-001',
+    profileId: workspace.profileId,
+    graphRunId: runId,
+    reviewTaskId: task.id,
+    action: 'edit_and_approve',
+    verifiedSourceIds: workspace.sources.map((item) => item.id),
+    notes: 'Se contrastaron titular, fecha, URL y coincidencia factual en BBC Sport y The Guardian Sport.',
+  });
+  assert.equal(workspace.candidates[0].status, 'in_review');
+  assert.equal(workspace.runs[0].status, 'awaiting_editorial_review');
+  assert.equal(workspace.claims[0].status, 'corroborated');
+  assert(workspace.sources.every((item) => item.verificationReviewTaskId === task.id));
+  assert(review(workspace, 'editorial_approval_gate'));
+});
+
+test('real candidate can be discarded at the same first gate without losing its audit trail', async () => {
+  const f = await fixture();
+  let workspace = await f.app.startRun(OWNER, realHamiltonCandidate('real-candidate-discard-001', 'profile-real-candidate-discard'));
+  const task = review(workspace, 'corroboration_gate');
+  workspace = await f.app.resolveCorroboration(REVIEWER, {
+    commandId: 'real-candidate-review-discard-001',
+    profileId: workspace.profileId,
+    graphRunId: task.graphRunId,
+    reviewTaskId: task.id,
+    action: 'reject',
+    notes: 'Se descarta antes de guion porque el ángulo no aporta suficiente valor editorial.',
+  });
+  assert.equal(workspace.candidates[0].status, 'rejected');
+  assert.equal(workspace.runs[0].status, 'rejected');
+  assert.equal(workspace.pendingReviews.some((item) => item.graphRunId === task.graphRunId), false);
+  assert.equal(workspace.sources.length, 2);
+  assert.equal(workspace.evidence.length, 2);
+  assert.equal(workspace.policyDecisions.length, 1);
+  assert.equal(f.events.list(task.graphRunId).filter((event) => event.type === 'review_task_resolved').length, 1);
 });
 
 test('single source suspends at corroboration and cannot bypass the gate', async () => {

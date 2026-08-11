@@ -8,7 +8,7 @@ import {
   type IdentityField,
   type IdentityPackage,
   type IdentityVersionRecord,
-} from '@/lib/profile-anamnesis';
+} from '@/lib/profile-anamnesis/types';
 import styles from './profile-shell.module.css';
 
 interface IdentityConfigurationPanelProps {

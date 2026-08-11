@@ -20,16 +20,16 @@ const checks: Array<[string, () => void]> = [
   ['actor scope is owned by the server', () => { assert.match(shared, /resolveProductionActor/); assert.doesNotMatch(route, /tenantId|userId|roles/); }],
   ['approved immutable script is the sole Phase 5 entry', () => { assert.match(types, /ApprovedScriptPort/); assert.match(server, /stableScriptVersionHash/); assert.match(server, /APPROVED_SCRIPT_VERSION_NOT_FOUND/); }],
   ['graph declares all three human gates and roles', () => { for (const gate of ['production_plan_approval_gate', 'media_validation_gate', 'final_media_approval_gate']) assert.match(graph, new RegExp(gate)); assert.match(graph, /production_reviewer/); assert.match(graph, /production_operator/); }],
-  ['radial navigation remains command-free', () => { assert.match(client, /Navegación radial · no ejecuta nodos/); assert.doesNotMatch(client, /onRoot=.*productionCommand\(|onChild=.*productionCommand\(/); }],
-  ['Visualizar and Verificar expose Phase 5 projections', () => { assert.match(client, /selectedRoot === 'visualizar'/); assert.match(client, /ProductionPanel/); assert.match(client, /ProductionReviewPanel/); }],
-  ['publication and Phase 6 remain unavailable', () => { assert.match(client, /Reservado para publicación y distribución/); assert.match(client, /Fuera del alcance actual/); assert.doesNotMatch(route, /publish|deploy|platform/); }],
+  ['conventional navigation remains command-free', () => { assert.match(client, /NAVIGATION\.map/); assert.match(client, /onClick=\{\(\) => setSection\(item\.id\)\}/); assert.doesNotMatch(client, /onClick=\{\(\) => productionCommand\(/); }],
+  ['Producción exposes both Phase 5 projections', () => { assert.match(client, /section === 'produccion'/); assert.match(client, /ProductionPanel/); assert.match(client, /ProductionReviewPanel/); }],
+  ['publication and Phase 6 remain unavailable', () => { assert.match(client, /id: 'publicaciones'[\s\S]*available: false/); assert.match(client, /Fuera del alcance actual/); assert.doesNotMatch(route, /publish|deploy|platform/); }],
   ['media command has a strict closed schema', () => { assert.match(validation, /unexpected fields/); for (const field of ['sha256', 'transcript', 'renderedCitationIds', 'assetChecksums', 'brandTokens', 'disclosureText']) assert.match(validation, new RegExp(field)); }],
   ['storyboard preserves spoken and on-screen citations', () => { assert.match(types, /spokenCitationIds/); assert.match(types, /onScreenCitationIds/); assert.match(panels, /citas habladas/); }],
   ['asset manifest exposes provenance, rights and checksums', () => { assert.match(types, /rightsStatus/); assert.match(types, /provenance/); assert.match(types, /checksum/); assert.match(panels, /procedencia ScriptVersion/); }],
   ['synthetic media remains visibly labeled', () => { assert.match(panels, /SIMULADO/); assert.match(panels, /data-mock="true"/); }],
   ['rendering avoids HTML injection', () => { assert.doesNotMatch(client + panels, /dangerouslySetInnerHTML|innerHTML/); }],
   ['tenant profile and user scoping is explicit', () => { assert.match(repository, /outsideFingerprint/); assert.match(repository, /PRODUCTION_SCOPE_VIOLATION/); assert.match(repository, /record\.userId === scope\.userId/); }],
-  ['desktop and mobile accessibility contracts remain explicit', () => { assert.match(client, /aria-label="Lista equivalente de rutas editoriales"/); assert.match(panels, /aria-label="Revisiones de producción"/); assert.match(css, /max-width:960px/); assert.match(css, /max-width:520px/); assert.match(css, /min-height:44px/); assert.match(css, /prefers-reduced-motion/); }],
+  ['desktop and mobile accessibility contracts remain explicit', () => { assert.match(client, /aria-label="Operaciones editoriales"/); assert.match(panels, /aria-label="Revisiones de producción"/); assert.match(css, /max-width: 900px/); assert.match(css, /max-width: 680px/); assert.match(css, /min-height:46px/); assert.match(css, /prefers-reduced-motion/); }],
 ];
 
 for (const [name, check] of checks) { check(); console.log(`[PASS] ${name}`); }

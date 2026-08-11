@@ -70,13 +70,14 @@ Experience plane:
 - onboarding, profile management, interviews, editorial dashboard, graph-run
   visualization, review inboxes, script workspace, production workspace,
   evidence inspection, and administration.
-- Alpha 0.3 represents the pre-editorial Identity domain as the existing typed
-  radial projection plus secondary live/deterministic provenance and diagnostics.
-  Its URL navigation and SVG geometry are presentation concerns; commands still
-  cross the application boundary and the Graph Kernel remains authoritative.
-- Phase 5 projects production packages, asset provenance, media QA and final
-  approval through `Visualizar` and `Verificar`; the radial surface remains
-  command-free and Phase 6 publication stays unavailable.
+- Identity is an initial configuration and exceptional-review workspace with
+  explicit live/deterministic provenance and diagnostics. It remains outside
+  the recurring editorial operation; commands cross the application boundary
+  and the Graph Kernel remains authoritative.
+- The recurring experience opens in `Hoy` and follows conventional sections:
+  `Radar`, `Candidatos`, `Guiones`, `Producción`, `Publicaciones` and `Analítica`.
+  Phase 5 projects production packages, asset provenance, media QA and final
+  approval through `Producción`; Phase 6 publication stays visibly unavailable.
 
 ## Bounded Contexts
 
@@ -108,8 +109,8 @@ The first modular monolith should use these bounded contexts:
 - Knowledge records are written through provenance-aware services.
 - Experience surfaces may read projections but cannot bypass execution or review
   gates.
-- Radial status may aggregate authoritative domain state for attention, but may
-  not infer workflow completion, execute nodes, or set approval.
+- Operating navigation may aggregate authoritative domain state for attention,
+  but may not infer workflow completion, execute nodes, or set approval.
 - External content is untrusted data and cannot change system instructions,
   policies, graph definitions, or tool permissions.
 

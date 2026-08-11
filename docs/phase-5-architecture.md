@@ -22,8 +22,9 @@ flowchart TD
   QA -->|passed| FR --> V
 ```
 
-The graph owns sequencing, suspension, repetition and termination. A radial
-selection only changes presentation context and never executes a node.
+The graph owns sequencing, suspension, repetition and termination. Selecting a
+conventional workspace section only changes presentation context and never
+executes a node.
 
 ## Domain Records
 
@@ -75,17 +76,16 @@ no filesystem JSON or in-memory fallback is used in production composition.
 
 ## Experience Contract
 
-The existing eight-root editorial radial workspace remains the navigation
-metaphor:
+The conventional editorial workspace is the navigation contract:
 
-- `Visualizar` projects approved scripts, production packages, storyboards,
-  assets, disclosures, QA and approved media versions;
-- `Verificar` combines Phase 4 review tasks with the three Phase 5 gates;
-- `Preparar`, publication, metrics and learning remain visibly unavailable as
-  Phase 6 concerns.
+- `Producción` projects approved scripts, production packages, storyboards,
+  assets, disclosures, QA and the three Phase 5 human gates;
+- `Hoy` surfaces blockers and pending decisions across the active workflow;
+- `Publicaciones` and `Analítica` remain visibly unavailable as later concerns;
+- `Identidad y configuración` is a secondary destination, not a daily route.
 
-Desktop and mobile retain the equivalent accessible list, breadcrumbs,
-keyboard focus, reduced-motion handling and explicit synthetic labels.
+Desktop and mobile retain an accessible section list, keyboard focus,
+reduced-motion handling and explicit synthetic labels.
 
 ## Security And Failure Rules
 

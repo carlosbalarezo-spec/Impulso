@@ -45,12 +45,15 @@ async function main() {
     const corroborationTask = workspace.pendingReviews.find((task) => task.gateId === 'corroboration_gate');
     assert(corroborationTask);
     assert(workspace.sources.every((sourceRecord) => sourceRecord.verificationStatus === 'manual_unverified'));
-    pass('manual imports persist as unverified and suspend on a durable corroboration ReviewTask');
+    assert(workspace.sources.every((sourceRecord) => sourceRecord.mock === false));
+    assert.equal(workspace.evidence.length, 2);
+    assert.equal(workspace.policyDecisions.length, 1);
+    pass('real-source candidate persists as unverified and suspends on a durable corroboration ReviewTask');
     workspace = await runtimeA.application.resolveCorroboration(REVIEWER, {
       commandId: 'postgres-corroboration-001', profileId: workspace.profileId,
       graphRunId: runId, reviewTaskId: corroborationTask.id, action: 'edit_and_approve',
       verifiedSourceIds: workspace.sources.map((sourceRecord) => sourceRecord.id),
-      notes: 'Dos fuentes sintéticas independientes verificadas por revisión humana.',
+      notes: 'BBC Sport y The Guardian Sport contrastadas por revisión humana.',
     });
     const editorialTask = workspace.pendingReviews.find((task) => task.gateId === 'editorial_approval_gate');
     assert(editorialTask);
@@ -64,6 +67,9 @@ async function main() {
     const runtimeB = await createEditorialServerRuntime({ actor: REVIEWER, configuration, database: databaseB, identityEligibility: identity });
     workspace = await runtimeB.application.retrieveWorkspace(REVIEWER, 'profile-p4-postgres');
     assert.equal(workspace.runs[0].id, runId);
+    assert.equal(workspace.sources[0].mock, false);
+    assert.equal(workspace.evidence.length, 2);
+    assert.equal(workspace.policyDecisions.length, 1);
     const restoredEditorialTask = workspace.pendingReviews.find((task) => task.gateId === 'editorial_approval_gate');
     assert.equal(restoredEditorialTask?.id, editorialTask.id);
     pass('runtime B reconstructs the exact run and pending editorial ReviewTask');
@@ -118,23 +124,36 @@ function startCommand() {
   return {
     commandId: 'postgres-editorial-start-001', profileId: 'profile-p4-postgres',
     sources: [
-      source('Fuente A', 'https://example.com/postgres-a'),
-      source('Fuente B', 'https://example.org/postgres-b'),
+      source(
+        "Hamilton's first Ferrari win a statement to himself and rest of F1",
+        'BBC Sport',
+        'https://www.bbc.com/sport/formula1/articles/c621q2l6lz5o?at_medium=RSS&at_campaign=rss',
+        '2026-06-14T19:29:34.000Z',
+        'BBC Sport informó que la victoria de Lewis Hamilton en Barcelona fue su primera con Ferrari y la describió como una reivindicación después de una etapa de dudas.',
+      ),
+      source(
+        '‘You always have it’: Hamilton breaks F1 Ferrari drought but admits he doubted himself',
+        'The Guardian Sport',
+        'https://www.theguardian.com/sport/2026/jun/14/you-always-have-it-hamilton-breaks-f1-ferrari-drought-but-admits-he-doubted-himself',
+        '2026-06-14T20:21:51.000Z',
+        'The Guardian informó que Hamilton terminó su sequía de victorias con Ferrari en España y reconoció que había dudado de su capacidad de volver a ganar.',
+      ),
     ],
-    claims: [{ text: 'Dos fuentes independientes confirman el mismo hecho.', evidenceIndexes: [0, 1] }],
+    claims: [{ text: 'Lewis Hamilton logró su primera victoria con Ferrari en Fórmula 1 en Barcelona y reconoció que había dudado de su capacidad de volver a ganar.', evidenceIndexes: [0, 1] }],
     note: {
-      headline: 'Nota durable de PostgreSQL', summary: 'Un resumen acotado y verificable.',
-      whyItMatters: 'La trazabilidad permite revisar el dato antes de convertirlo en un guion editorial.',
-      angle: 'Explicar la diferencia entre evidencia e interpretación.',
-      stance: 'La prudencia editorial fortalece el contenido.',
-      counterArgument: 'Todavía puede aparecer evidencia que cambie el contexto.',
-      safetyNotes: ['No presentar inferencias como hechos.'],
+      headline: 'Lo que una victoria no borra: rendimiento, duda y evidencia',
+      summary: 'Dos coberturas independientes describen la victoria de Hamilton con Ferrari y las dudas que él mismo expresó.',
+      whyItMatters: 'Permite hablar de confianza y rendimiento sin convertir una declaración personal en un diagnóstico psicológico.',
+      angle: 'Separar el dato deportivo, la declaración del piloto y la interpretación editorial.',
+      stance: 'La recuperación competitiva no prueba por sí sola una transformación psicológica completa.',
+      counterArgument: 'Una victoria sí puede funcionar como evidencia conductual de adaptación bajo presión, aunque no explique todo el proceso.',
+      safetyNotes: ['No diagnosticar a Hamilton ni atribuir causas clínicas a sus declaraciones.'],
     },
   };
 }
 
-function source(sourceName: string, sourceUrl: string) {
-  return { title: sourceName, sourceName, sourceUrl, publishedAt: '2026-08-09T12:00:00.000Z', verificationStatus: 'manual_unverified', evidenceKind: 'paraphrase', evidenceText: `${sourceName} confirma el hecho de forma sintética.`, mock: true };
+function source(title: string, sourceName: string, sourceUrl: string, publishedAt: string, evidenceText: string) {
+  return { title, sourceName, sourceUrl, publishedAt, verificationStatus: 'manual_unverified', evidenceKind: 'paraphrase', evidenceText, mock: false };
 }
 
 function scopedDatabaseUrl(value: string, schema: string): string {

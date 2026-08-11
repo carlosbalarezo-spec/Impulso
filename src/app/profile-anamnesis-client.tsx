@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type { CurrentInterviewProjection, IdentityVersionRecord, ProfileSummaryProjection } from '@/lib/profile-anamnesis';
+import type { CurrentInterviewProjection, IdentityVersionRecord, ProfileSummaryProjection } from '@/lib/profile-anamnesis/types';
 import IdentityConfigurationPanel from './identity-configuration-panel';
 import ModelSettingsPanel from './model-settings-panel';
 import styles from './profile-shell.module.css';

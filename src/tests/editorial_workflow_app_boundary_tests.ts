@@ -64,7 +64,16 @@ const checks: Array<[string, () => void]> = [
   }],
   ['mock evidence remains visibly labeled', () => {
     assert.match(client, /SIMULADO/);
+    assert.match(client, /'REAL'/);
     assert.match(client, /data-mock=\{source\.mock\}/);
+  }],
+  ['candidate queue exposes persistence, evidence and audit identifiers', () => {
+    for (const label of ['Cola persistida', 'Evidencia y fuentes', 'Candidate ID', 'Graph run', 'IdentityVersion', 'ReviewTask', 'Política']) assert.match(client, new RegExp(label));
+    assert.match(client, /workspace\.evidence\.filter/);
+    assert.match(client, /workspace\.policyDecisions\.find/);
+    assert.match(client, /Registrar candidato real/);
+    assert.match(client, /const form = event\.currentTarget/);
+    assert.doesNotMatch(client, /await command[\s\S]{0,1000}event\.currentTarget\.reset/);
   }],
   ['publication and analytics remain explicitly unavailable while production is routed', () => {
     assert.match(client, /Fuera del alcance actual/);
@@ -77,6 +86,8 @@ const checks: Array<[string, () => void]> = [
     assert.match(client, /resolve_corroboration/);
     assert.match(client, /resolve_editorial_review/);
     assert.match(client, /resolve_script_review/);
+    assert.match(client, /Descartar candidato/);
+    assert.match(client, /Verificar y avanzar/);
   }],
   ['mobile and desktop layouts are explicit', () => {
     assert.match(css, /max-width: 900px/);

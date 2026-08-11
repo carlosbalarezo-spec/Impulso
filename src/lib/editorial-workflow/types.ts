@@ -291,9 +291,11 @@ export interface EditorialWorkspaceProjection {
   activeIdentityVersion?: number;
   runs: EditorialRunRecord[];
   sources: SourceItemRecord[];
+  evidence: EvidenceRecord[];
   candidates: EditorialCandidateRecord[];
   claims: ClaimRecord[];
   citations: CitationRecord[];
+  policyDecisions: EditorialPolicyDecisionRecord[];
   notes: EditorialNoteRecord[];
   scriptDrafts: ScriptDraftRecord[];
   scriptVersions: ScriptVersionRecord[];
