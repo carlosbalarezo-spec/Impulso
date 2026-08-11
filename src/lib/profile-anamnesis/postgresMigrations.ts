@@ -87,6 +87,7 @@ export class ProfileAnamnesisPostgresMigrator {
       phase2, phase3, operationalization, modelGateway, liveValidation, providerDiagnostics,
       zeroCostPolicy, dynamicCatalog, requestShapeRoutes, editorialVerticalSlice,
       productionPackageQa,
+      productEntryAuthStorage,
     ] = await Promise.all([
       readFile(path.join(process.cwd(), 'db', 'migrations', 'graph-kernel', '0001_phase2_persistence.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0002_phase3_profile_anamnesis.sql'), 'utf8'),
@@ -99,6 +100,7 @@ export class ProfileAnamnesisPostgresMigrator {
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0009_p3_ai_002a_request_shape_routes.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0010_phase4_editorial_vertical_slice.sql'), 'utf8'),
       readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0011_phase5_production_package_qa.sql'), 'utf8'),
+      readFile(path.join(process.cwd(), 'db', 'migrations', 'profile-anamnesis', '0012_product_entry_auth_storage.sql'), 'utf8'),
     ]);
     return [
       migration('0001_phase2_persistence', phase2),
@@ -112,6 +114,7 @@ export class ProfileAnamnesisPostgresMigrator {
       migration('0009_p3_ai_002a_request_shape_routes', requestShapeRoutes),
       migration('0010_phase4_editorial_vertical_slice', editorialVerticalSlice),
       migration('0011_phase5_production_package_qa', productionPackageQa),
+      migration('0012_product_entry_auth_storage', productEntryAuthStorage),
     ];
   }
 }

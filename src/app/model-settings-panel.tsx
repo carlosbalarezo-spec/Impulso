@@ -1,5 +1,7 @@
 'use client';
 
+import { productCsrfHeader } from './product-csrf';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   assertUsableSavedConfiguration,
@@ -414,14 +416,14 @@ function EvidenceBadge({ label, ready }: { label: string; ready: boolean }) {
 }
 
 async function command(payload: Record<string, unknown>) {
-  const response = await fetch('/api/model-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  const response = await fetch('/api/model-settings', { method: 'POST', headers: { 'content-type': 'application/json', ...productCsrfHeader() }, body: JSON.stringify(payload) });
   const body = await response.json() as { ok: boolean; error?: { message: string } };
   if (!response.ok || !body.ok) throw new Error(body.error?.message ?? 'La operación no pudo completarse.');
   return body;
 }
 
 async function liveCommand(payload: Record<string, unknown>) {
-  const response = await fetch('/api/alpha-live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  const response = await fetch('/api/alpha-live', { method: 'POST', headers: { 'content-type': 'application/json', ...productCsrfHeader() }, body: JSON.stringify(payload) });
   const body = await response.json() as {
     ok: boolean;
     error?: { message: string };

@@ -2,6 +2,8 @@ import type { NextRequest } from 'next/server';
 import { GraphKernelError } from '../graph-kernel';
 import type { ProfileAnamnesisConfiguration } from './configuration';
 import type { ActorScope } from './types';
+import { readProductEntryConfiguration } from '../product-entry/configuration';
+import { resolveProductActor } from '../product-entry/serverRuntime';
 
 export type ActorPurpose = 'owner' | 'reviewer';
 
@@ -67,7 +69,14 @@ export class FailClosedActorResolver implements ActorResolver {
   }
 }
 
+export class ProductEntryActorResolver implements ActorResolver {
+  async resolve(request: NextRequest, purpose: ActorPurpose): Promise<ActorScope> {
+    return resolveProductActor(request, purpose);
+  }
+}
+
 export function createActorResolver(configuration: ProfileAnamnesisConfiguration): ActorResolver {
+  if (readProductEntryConfiguration().enabled) return new ProductEntryActorResolver();
   if (configuration.mode === 'development' && configuration.developmentDemoActor) {
     return new DevelopmentDemoActorResolver(configuration.alphaLocalDemo, configuration.uatLocalDemo);
   }

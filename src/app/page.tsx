@@ -1,5 +1,5 @@
-import ProfileAnamnesisClient from './profile-anamnesis-client';
+import ProductEntryClient from './product-entry/product-entry-client';
 
 export default function HomePage() {
-  return <ProfileAnamnesisClient />;
+  return <ProductEntryClient />;
 }

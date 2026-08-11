@@ -146,7 +146,24 @@
   aspect-ratio: 1;
   margin: -0.2rem auto -0.45rem;
   isolation: isolate;
+  touch-action: pan-y;
+  transition: transform 420ms cubic-bezier(.2,.75,.25,1), opacity 260ms ease;
 }
+.ringStage { position: relative; min-height: min(620px, 70vw); overflow: hidden; isolation: isolate; }
+.parentArc { position: absolute; z-index: 0; top: 50%; left: 0; width: min(64%, 390px); aspect-ratio: 1; transform: translate(-66%, -50%); opacity: .72; transition: transform 420ms cubic-bezier(.2,.75,.25,1), opacity 260ms ease; }
+.parentArc svg { width: 100%; height: 100%; fill: none; stroke: rgba(217,255,112,.38); stroke-width: 26; }
+.parentArc svg circle:last-child { stroke: rgba(146,226,182,.24); stroke-width: 2; stroke-dasharray: 5 10; }
+.parentArc span { position: absolute; top: 50%; right: 2%; max-width: 42%; transform: translateY(-50%); color: var(--radial-accent); font-size: .72rem; font-weight: 820; text-align: right; }
+.ringStage[data-depth]:not([data-depth='0']) .ringCanvas { transform: translateX(4%); }
+.ringStage[data-leaf-active='true'] { min-height: min(520px, 65vw); }
+.ringStage[data-leaf-active='true'] .parentArc { width: min(82%, 500px); transform: translate(-60%, -50%); opacity: .9; }
+.leafStage { position: relative; z-index: 2; display: grid; min-height: min(500px, 62vw); place-content: center; gap: .35rem; padding-left: 10%; text-align: center; animation: radialLeafIn 360ms cubic-bezier(.2,.75,.25,1); }
+.leafStage p,.leafStage span { margin: 0; color: var(--radial-muted); font-size: .75rem; }
+.leafStage strong { font-size: clamp(1.6rem,4vw,3.2rem); }
+.focusedReadout { position: relative; z-index: 3; display: grid; width: min(100%, 420px); gap: .15rem; margin: -1rem auto .7rem; border: 1px solid var(--radial-line); border-radius: 14px; padding: .65rem .8rem; background: rgba(7,16,14,.9); text-align: center; }
+.focusedReadout span,.focusedReadout small { color: var(--radial-muted); font-size: .68rem; }
+.focusedReadout strong { color: var(--radial-text); font-size: .95rem; }
+@keyframes radialLeafIn { from { opacity: 0; transform: translateX(-8%); } to { opacity: 1; transform: translateX(0); } }
 .ringSvg { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 22px 35px rgba(0, 0, 0, 0.24)); }
 .orbitOuter, .orbitInner { fill: none; stroke: rgba(217, 255, 112, 0.14); stroke-width: 1; stroke-dasharray: 2 8; }
 .orbitInner { stroke: rgba(255, 255, 255, 0.12); stroke-dasharray: none; }
@@ -183,6 +200,7 @@
 }
 .sectorButton:hover:not(:disabled) { border-color: currentColor; filter: none; transform: translate(-50%, calc(-50% - 2px)); }
 .sectorButton:focus-visible { z-index: 5; outline: 3px solid #fff; outline-offset: 3px; }
+.sectorButton[aria-current='true'] { border-color: var(--radial-accent); background: rgba(217,255,112,.13); box-shadow: 0 0 0 4px rgba(217,255,112,.08), 0 12px 30px rgba(0,0,0,.3); }
 .sectorButton_supported { color: var(--radial-supported); }
 .sectorButton_inference { color: var(--radial-inference); }
 .sectorButton_unresolved { color: var(--radial-pending); }

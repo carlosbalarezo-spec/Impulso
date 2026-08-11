@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import type { CurrentInterviewProjection, IdentityVersionRecord } from '@/lib/profile-anamnesis';
 import {
   ROOT_RADIAL_NAVIGATION,
+  backRadialNavigation,
   findProjectedNode,
+  focusRadialNode,
+  immediateParentRing,
   parseRadialLocation,
   projectIdentityRadial,
   radialBreadcrumb,
@@ -64,11 +67,14 @@ export default function IdentityRadialExperience({
   const [answer, setAnswer] = useState('');
   const [liveReportState, setLiveReportState] = useState<{ graphRunId: string; report: LiveRunReport }>();
   const lastTrigger = useRef<HTMLButtonElement | undefined>(undefined);
+  const transitionToken = useRef(0);
   const profileId = projection.profile.id;
   const previousProfileId = useRef(profileId);
   const currentRing = resolveCurrentRing(radial.root, navigation.ringPath);
   const inspectedNode = navigation.inspectedNodeId ? findProjectedNode(radial.root, navigation.inspectedNodeId) : undefined;
   const breadcrumbs = radialBreadcrumb(radial.root, navigation);
+  const parentRing = immediateParentRing(radial.root, navigation);
+  const parentNodeId = navigation.inspectedNodeId ? currentRing.id : navigation.ringPath.at(-1);
   const liveReport = liveReportState && liveReportState.graphRunId === projection.graph?.graphRunId
     ? liveReportState.report
     : undefined;
@@ -116,8 +122,20 @@ export default function IdentityRadialExperience({
 
   function selectNode(nodeId: string, trigger: HTMLButtonElement) {
     lastTrigger.current = trigger;
-    const effect = selectRadialNode(radial.root, navigation, nodeId);
-    applyLocation(effect.state);
+    transitionToken.current += 1;
+    const token = transitionToken.current;
+    const focused = focusRadialNode(radial.root, navigation, nodeId);
+    applyLocation(focused, 'replace');
+    const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
+    window.setTimeout(() => {
+      if (transitionToken.current !== token) return;
+      const effect = selectRadialNode(radial.root, focused, nodeId);
+      applyLocation(effect.state);
+    }, delay);
+  }
+
+  function focusNode(nodeId: string) {
+    applyLocation(focusRadialNode(radial.root, navigation, nodeId), 'replace');
   }
 
   const closeContext = useCallback(() => {
@@ -128,8 +146,9 @@ export default function IdentityRadialExperience({
   }, [applyLocation, navigation]);
 
   function goBack() {
+    transitionToken.current += 1;
     if (window.history.state?.impulsoRadial) window.history.back();
-    else applyLocation({ ringPath: navigation.ringPath.slice(0, -1) }, 'replace');
+    else applyLocation(backRadialNavigation(navigation), 'replace');
   }
 
   function goToBreadcrumb(path: string[]) {
@@ -178,6 +197,11 @@ export default function IdentityRadialExperience({
             profileName={projection.profile.name}
             progress={radial.progress}
             depth={navigation.ringPath.length}
+            focusedNodeId={navigation.focusPath?.[navigation.ringPath.length]}
+            parentRing={parentRing}
+            parentNodeId={parentNodeId}
+            leafNode={inspectedNode}
+            onFocus={focusNode}
             onSelect={selectNode}
           />
           <RadialStatusLegend />

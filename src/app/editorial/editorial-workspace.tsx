@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { EditorialWorkspaceProjection } from '@/lib/editorial-workflow/types';
 import type { ProductionWorkspaceProjection } from '@/lib/production-workflow/types';
 import styles from './editorial-workspace.module.css';
+import { productCsrfHeader } from '../product-csrf';
 import { ProductionPanel, ProductionReviewPanel } from './production-panels';
 
 type ProfileSummary = { id: string; name: string; status: string; selected: boolean };
@@ -79,7 +80,7 @@ export default function EditorialWorkspace() {
     setBusy(true); setError(undefined); setMessage(undefined);
     try {
       const response = await fetch('/api/editorial-workflow', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: commandName, ...payload }),
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...productCsrfHeader() }, body: JSON.stringify({ command: commandName, ...payload }),
       });
       const body = await response.json() as { ok: boolean; workspace?: EditorialWorkspaceProjection; error?: { message: string } };
       if (!response.ok || !body.ok || !body.workspace) throw new Error(body.error?.message ?? 'El comando editorial falló.');
@@ -92,7 +93,7 @@ export default function EditorialWorkspace() {
   async function productionCommand(commandName: string, payload: Record<string, unknown>) {
     setBusy(true); setError(undefined); setMessage(undefined);
     try {
-      const response = await fetch('/api/production-workflow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: commandName, ...payload }) });
+      const response = await fetch('/api/production-workflow', { method: 'POST', headers: { 'Content-Type': 'application/json', ...productCsrfHeader() }, body: JSON.stringify({ command: commandName, ...payload }) });
       const body = await response.json() as { ok: boolean; workspace?: ProductionWorkspaceProjection; error?: { message: string } };
       if (!response.ok || !body.ok || !body.workspace) throw new Error(body.error?.message ?? 'El comando de producción falló.');
       setProduction(body.workspace); setMessage('Comando registrado en el grafo durable de producción.'); return true;

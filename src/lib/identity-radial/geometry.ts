@@ -47,6 +47,18 @@ export function radialPixelSize(viewportWidth: number): number {
   return Math.max(296, Math.min(620, viewportWidth - (viewportWidth < 640 ? 24 : 80)));
 }
 
+export function shortestAngularDelta(fromDegrees: number, toDegrees: number): number {
+  const delta = ((toDegrees - fromDegrees + 540) % 360) - 180;
+  return delta === -180 ? 180 : round(delta);
+}
+
+export function rotationForFocusedSector(count: number, index: number): number {
+  if (!Number.isSafeInteger(count) || count <= 0 || !Number.isSafeInteger(index)) return 0;
+  const normalizedIndex = ((index % count) + count) % count;
+  const midAngle = -90 + ((normalizedIndex + 0.5) * (360 / count));
+  return shortestAngularDelta(0, -midAngle);
+}
+
 function annularSectorPath(cx: number, cy: number, inner: number, outer: number, start: number, end: number): string {
   const outerStart = polar(cx, cy, outer, start);
   const outerEnd = polar(cx, cy, outer, end);

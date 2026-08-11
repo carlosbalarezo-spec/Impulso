@@ -8,8 +8,24 @@ try {
   }
 
   $baseUrl = "http://127.0.0.1:$($settings.WebPort)"
-  $health = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile-anamnesis/health" -TimeoutSec 10
-  $state = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile-anamnesis" -TimeoutSec 10
+  $webSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+  $health = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile-anamnesis/health" -WebSession $webSession -TimeoutSec 10
+  $auth = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/product/auth/config" -WebSession $webSession -TimeoutSec 10
+  if ($auth.providers.localUat.available -ne $true -or $auth.providers.firebase.mode -ne 'NO_CONFIGURADO') {
+    throw 'The local UAT auth adapter or honest Firebase state is unavailable.'
+  }
+  $headers = @{ 'x-impulso-csrf' = [string]$auth.csrfToken; 'Origin' = $baseUrl }
+  $login = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/product/auth/login" -WebSession $webSession -Headers $headers -ContentType 'application/json' -Body '{"provider":"local-uat"}' -TimeoutSec 10
+  if ($login.user.id -ne 'user-uat-cali-20260810') { throw 'Local UAT login did not map to the stable synthetic User.' }
+  $headers['x-impulso-csrf'] = [string]$login.csrfToken
+  $catalog = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/product/catalog" -WebSession $webSession -TimeoutSec 10
+  $uatImpulse = @($catalog.impulses | Where-Object { $_.id -eq 'impulse-uat-cali-20260810' })
+  if ($uatImpulse.Count -ne 1 -or @($catalog.impulses | Where-Object { $_.name -eq 'Dato contra relato' }).Count -ne 0) {
+    throw 'Catalog membership isolation failed.'
+  }
+  $selectBody = '{"action":"select","impulseId":"impulse-uat-cali-20260810"}'
+  $null = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/product/catalog" -WebSession $webSession -Headers $headers -ContentType 'application/json' -Body $selectBody -TimeoutSec 10
+  $state = Invoke-RestMethod -Method Get -Uri "$baseUrl/api/profile-anamnesis" -WebSession $webSession -TimeoutSec 10
   $root = Invoke-WebRequest -UseBasicParsing -Method Get -Uri $baseUrl -TimeoutSec 10
 
   if ($health.ok -ne $true -or $health.environment.persistence -ne 'postgres') {
@@ -83,7 +99,11 @@ FROM protected;
     persistence = $health.environment.persistence
     url = $baseUrl
     protectedProfile = $protected
-    checks = 10
+    authMode = 'local-uat-emulated'
+    firebase = $auth.providers.firebase.mode
+    drive = $auth.providers.drive.mode
+    impulse = $uatImpulse[0].id
+    checks = 16
     mutations = 0
   } | ConvertTo-Json -Depth 4
   exit 0

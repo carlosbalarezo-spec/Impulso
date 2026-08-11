@@ -70,6 +70,7 @@ export interface IdentityRadialProjectionInput {
 export interface RadialNavigationState {
   ringPath: string[];
   inspectedNodeId?: string;
+  focusPath?: string[];
 }
 
 export interface RadialBreadcrumbItem {

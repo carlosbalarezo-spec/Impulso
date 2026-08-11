@@ -15,15 +15,31 @@ export function selectRadialNode(
   const current = resolveCurrentRing(root, state.ringPath);
   const node = current.children?.find((child) => child.id === nodeId);
   if (!node) return { kind: 'navigate', state: ROOT_RADIAL_NAVIGATION };
+  const focusPath = state.ringPath.map((id, index) => state.focusPath?.[index] ?? id);
+  focusPath[state.ringPath.length] = node.id;
   if (node.children?.length) {
-    return { kind: 'navigate', state: { ringPath: [...state.ringPath, node.id] } };
+    return { kind: 'navigate', state: { ringPath: [...state.ringPath, node.id], focusPath } };
   }
-  return { kind: 'inspect', state: { ringPath: [...state.ringPath], inspectedNodeId: node.id } };
+  return { kind: 'inspect', state: { ringPath: [...state.ringPath], inspectedNodeId: node.id, focusPath } };
 }
 
 export function backRadialNavigation(state: RadialNavigationState): RadialNavigationState {
-  if (state.inspectedNodeId) return { ringPath: [...state.ringPath] };
-  return { ringPath: state.ringPath.slice(0, -1) };
+  if (state.inspectedNodeId) return compactState({ ringPath: [...state.ringPath], focusPath: state.focusPath });
+  return compactState({ ringPath: state.ringPath.slice(0, -1), focusPath: state.focusPath?.slice(0, Math.max(1, state.ringPath.length)) });
+}
+
+export function focusRadialNode(root: ProjectedRadialNode, state: RadialNavigationState, nodeId: string): RadialNavigationState {
+  const current = resolveCurrentRing(root, state.ringPath);
+  if (!current.children?.some((child) => child.id === nodeId)) return state;
+  const focusPath = state.ringPath.map((id, index) => state.focusPath?.[index] ?? id);
+  focusPath[state.ringPath.length] = nodeId;
+  return compactState({ ...state, focusPath });
+}
+
+export function immediateParentRing(root: ProjectedRadialNode, state: RadialNavigationState): ProjectedRadialNode | undefined {
+  if (state.inspectedNodeId) return resolveCurrentRing(root, state.ringPath);
+  if (state.ringPath.length === 0) return undefined;
+  return resolveCurrentRing(root, state.ringPath.slice(0, -1));
 }
 
 export function resolveCurrentRing(root: ProjectedRadialNode, path: readonly string[]): ProjectedRadialNode {
@@ -72,6 +88,8 @@ export function serializeRadialLocation(state: RadialNavigationState, currentSea
   else params.delete('ring');
   if (state.inspectedNodeId) params.set('inspect', state.inspectedNodeId);
   else params.delete('inspect');
+  if (state.focusPath?.length) params.set('focus', state.focusPath.join('.'));
+  else params.delete('focus');
   const query = params.toString();
   return query ? `?${query}` : '';
 }
@@ -91,5 +109,16 @@ export function parseRadialLocation(root: ProjectedRadialNode, search: string): 
   const inspected = inspectedNodeId && current.children?.some((item) => item.id === inspectedNodeId && !item.children?.length)
     ? inspectedNodeId
     : undefined;
-  return inspected ? { ringPath, inspectedNodeId: inspected } : { ringPath };
+  const rawFocus = params.get('focus')?.split('.').filter(Boolean) ?? [];
+  const focusPath: string[] = [];
+  for (let depth = 0; depth <= ringPath.length; depth += 1) {
+    const ring = resolveCurrentRing(root, ringPath.slice(0, depth));
+    const focused = rawFocus[depth];
+    if (focused && ring.children?.some((child) => child.id === focused)) focusPath[depth] = focused;
+  }
+  return compactState(inspected ? { ringPath, inspectedNodeId: inspected, focusPath } : { ringPath, focusPath });
+}
+
+function compactState(state: RadialNavigationState): RadialNavigationState {
+  return state.focusPath?.length ? state : { ringPath: state.ringPath, ...(state.inspectedNodeId ? { inspectedNodeId: state.inspectedNodeId } : {}) };
 }

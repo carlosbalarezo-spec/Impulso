@@ -5,6 +5,7 @@ import type { CurrentInterviewProjection, IdentityVersionRecord, ProfileSummaryP
 import IdentityRadialExperience from './identity-radial/identity-radial-experience';
 import ModelSettingsPanel from './model-settings-panel';
 import styles from './profile-shell.module.css';
+import { productCsrfHeader } from './product-csrf';
 
 interface UiState {
   ok: true;
@@ -75,7 +76,7 @@ export default function ProfileAnamnesisClient() {
     try {
       const response = await fetch('/api/profile-anamnesis', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...productCsrfHeader() },
         body: JSON.stringify({ action, commandId: `ui-${commandNamespace}-${commandCounter.current}`, ...payload }),
       });
       const accepted = await receive(response);

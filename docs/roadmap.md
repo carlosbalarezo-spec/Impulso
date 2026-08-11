@@ -252,6 +252,25 @@ Explicitly excluded from Phase 5:
 - external media-generation or transcription provider calls;
 - Phase 6 execution.
 
+## Pre-UAT Product Entry Gate — IMP-CX-0005
+
+Status: **implemented and awaiting personal UAT on 2026-08-10**. This gate is
+not a new delivery phase and does not start Phase 6.
+
+Implemented boundaries:
+
+- provider-neutral identity port with Firebase Authentication as the first real adapter;
+- development-only local UAT identity adapter, secure application session, CSRF and server authorization;
+- PostgreSQL-authoritative `User → Membership → Impulse → Profile(s)` catalog;
+- explicit unclaimed legacy container and owner-verification claim procedure;
+- `LOCAL`, `DRIVE` and `HYBRID` file-repository ports and portable manifests;
+- authentic layered radial state with same-level rotation, immediate-parent arc, terminal content, breadcrumb and browser back;
+- migration 0012, real PostgreSQL, security, responsive QA and external-configuration guide.
+
+Pending before any later roadmap activity: personal acceptance of this UAT
+gate. Firebase and Google Drive remain honestly `NO CONFIGURADO` until the
+external console resources and environment values are supplied.
+
 ## Phase 6 - Publication And Learning
 
 Purpose:

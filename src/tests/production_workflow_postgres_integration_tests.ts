@@ -21,7 +21,7 @@ const passed: string[] = [];
 async function main() {
   await admin.query(`CREATE SCHEMA ${schemaName}`);
   try {
-    const databaseA = provider(); const migrator = new ProfileAnamnesisPostgresMigrator(databaseA); const clean = await migrator.migrate(); assert.equal(clean.applied.length, 11); const repeated = await migrator.migrate(); assert.deepEqual(repeated.applied.map((item) => item.id), clean.applied.map((item) => item.id)); pass('clean and repeated migrations 0001-0011 are idempotent');
+    const databaseA = provider(); const migrator = new ProfileAnamnesisPostgresMigrator(databaseA); const clean = await migrator.migrate(); assert.equal(clean.applied.length, 12); const repeated = await migrator.migrate(); assert.deepEqual(repeated.applied.map((item) => item.id), clean.applied.map((item) => item.id)); pass('clean and repeated migrations 0001-0012 are idempotent');
     const runtimeA = await createProductionServerRuntime({ actor: OWNER, configuration, database: databaseA, scripts });
     let workspace = await runtimeA.application.startRun(OWNER, { commandId: 'p5-pg-start', profileId: script.profileId, scriptVersionId: script.id });
     const runId = workspace.runs[0].id; const planTask = requiredTask(workspace, 'production_plan_approval_gate');
