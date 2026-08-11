@@ -122,9 +122,14 @@ export class ProfileAnamnesisPostgresMigrator {
 function migration(id: string, sql: string): { id: string; checksum: string; sql: string } {
   return {
     id,
-    checksum: `sha256:${crypto.createHash('sha256').update(sql).digest('hex')}`,
+    checksum: profileAnamnesisMigrationChecksum(sql),
     sql,
   };
+}
+
+export function profileAnamnesisMigrationChecksum(sql: string): string {
+  const canonicalSql = sql.replace(/\r\n?/g, '\n');
+  return `sha256:${crypto.createHash('sha256').update(canonicalSql).digest('hex')}`;
 }
 
 async function applyMigration(

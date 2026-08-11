@@ -1,6 +1,7 @@
 import assert from 'assert/strict';
 import fs from 'fs';
 import path from 'path';
+import { profileAnamnesisMigrationChecksum } from '../lib/profile-anamnesis/postgresMigrations';
 
 const migrationPath = path.join(
   process.cwd(),
@@ -124,6 +125,14 @@ assert.match(operationalSql, /ADD COLUMN attempt integer/);
 assert.match(operationalSql, /CREATE UNIQUE INDEX usage_records_checkpoint_idx/);
 assert.match(migrationRunner, /pg_advisory_xact_lock/);
 assert.match(migrationRunner, /checksum changed/);
+assert.equal(
+  profileAnamnesisMigrationChecksum('SELECT 1;\r\nSELECT 2;\r\n'),
+  profileAnamnesisMigrationChecksum('SELECT 1;\nSELECT 2;\n'),
+);
+assert.notEqual(
+  profileAnamnesisMigrationChecksum('SELECT 1;\n'),
+  profileAnamnesisMigrationChecksum('SELECT 2;\n'),
+);
 assert.match(operationalStore, /OPTIMISTIC_CONCURRENCY_FAILURE/);
 assert.match(operationalStore, /review_tasks/);
 assert.match(operationalStore, /idempotency_records/);

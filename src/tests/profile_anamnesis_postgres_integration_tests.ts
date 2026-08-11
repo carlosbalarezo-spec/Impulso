@@ -724,7 +724,16 @@ async function failureModeTests(): Promise<void> {
       'UPDATE impulso_schema_migrations SET checksum=$2 WHERE migration_id=$1',
       [target.id, 'sha256:intentional-mismatch'],
     );
-    await expectKernelError(() => migrator.validate(), 'PROFILE_ANAMNESIS_MIGRATION_MISMATCH');
+    await assert.rejects(
+      () => migrator.validate(),
+      (error: unknown) => {
+        assert(error instanceof GraphKernelError);
+        assert.equal(error.constructor, GraphKernelError);
+        assert.equal(error.name, 'GraphKernelError');
+        assert.equal(error.code, 'PROFILE_ANAMNESIS_MIGRATION_MISMATCH');
+        return true;
+      },
+    );
     await database.query(
       'UPDATE impulso_schema_migrations SET checksum=$2 WHERE migration_id=$1',
       [target.id, target.checksum],
