@@ -1,5 +1,5 @@
 import assert from 'assert/strict';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import {
   LocalUatIdentityVerifier,
@@ -10,8 +10,6 @@ import {
   type FileReplica,
   type PortableManifestEntry,
 } from '../lib/product-entry';
-import { focusRadialNode, immediateParentRing, parseRadialLocation, projectIdentityRadial, rotationForFocusedSector, serializeRadialLocation, shortestAngularDelta } from '../lib/identity-radial';
-import type { CurrentInterviewProjection } from '../lib/profile-anamnesis';
 
 const root = process.cwd();
 const migration = readFileSync(path.join(root, 'db/migrations/profile-anamnesis/0012_product_entry_auth_storage.sql'), 'utf8');
@@ -20,9 +18,10 @@ const catalogRoute = readFileSync(path.join(root, 'src/app/api/product/catalog/r
 const actorResolver = readFileSync(path.join(root, 'src/lib/profile-anamnesis/actorResolver.ts'), 'utf8');
 const localAdapter = readFileSync(path.join(root, 'src/app/product-entry/local-directory.ts'), 'utf8');
 const driveAdapter = readFileSync(path.join(root, 'src/app/product-entry/drive-adapter.ts'), 'utf8');
-const radialComponent = readFileSync(path.join(root, 'src/app/identity-radial/radial-ring-navigator.tsx'), 'utf8');
-const radialCss = readFileSync(path.join(root, 'src/app/identity-radial/identity-radial.module.css'), 'utf8');
 const productClient = readFileSync(path.join(root, 'src/app/product-entry/product-entry-client.tsx'), 'utf8');
+const editorialWorkspace = readFileSync(path.join(root, 'src/app/editorial/editorial-workspace.tsx'), 'utf8');
+const editorialCss = readFileSync(path.join(root, 'src/app/editorial/editorial-workspace.module.css'), 'utf8');
+const identityConfiguration = readFileSync(path.join(root, 'src/app/identity-configuration-panel.tsx'), 'utf8');
 let passed = 0;
 function test(name: string, operation: () => void | Promise<void>) { return Promise.resolve().then(operation).then(() => { passed += 1; console.log(`[PASS] ${name}`); }); }
 
@@ -66,16 +65,12 @@ await test('different checksums preserve an explicit conflict', () => { const re
 await test('resumable synchronization skips verified checkpoint entries', async () => { const source = new MemoryReplica('local'), target = new MemoryReplica('drive'); const content = new TextEncoder().encode('x'); const entry = { ...file('a', sha256(content)), size: 1 }; source.values.set('a', content); target.values.set('a', content); const result = await synchronizeManifest({ schemaVersion: 1, impulseId: 'i', version: 1, directories: [], entries: [entry] }, source, target, { completedStableIds: ['a'] }); assert.deepEqual(result.completedStableIds, ['a']); assert.equal(target.writes, 0); });
 await test('sync verifies the destination before checkpointing', async () => { const source = new MemoryReplica('local'), target = new MemoryReplica('drive'); const content = new TextEncoder().encode('x'); const entry = { ...file('a', sha256(content)), size: 1 }; source.values.set('a', content); const result = await synchronizeManifest({ schemaVersion: 1, impulseId: 'i', version: 1, directories: [], entries: [entry] }, source, target); assert.deepEqual(result.completedStableIds, ['a']); assert.equal(target.writes, 1); });
 
-await test('shortest angular path wraps clockwise', () => assert.equal(shortestAngularDelta(350, 10), 20));
-await test('shortest angular path wraps counter-clockwise', () => assert.equal(shortestAngularDelta(10, 350), -20));
-await test('focused sector orientation is deterministic', () => assert.equal(rotationForFocusedSector(4, 0), 45));
-await test('pointer and keyboard same-level exploration are implemented', () => { assert.match(radialComponent, /onPointerDown/); assert.match(radialComponent, /handleArrow/); assert.match(radialComponent, /onFocus/); });
-await test('radial parent arc is singular and leaf stage is not an empty ring', () => { assert.match(radialComponent, /parentArc/); assert.match(radialComponent, /leafStage/); assert.equal((radialComponent.match(/className=\{styles\.parentArc\}/g) ?? []).length, 1); });
-await test('radial animation respects reduced motion and touch', () => { assert.match(radialCss, /prefers-reduced-motion/); assert.match(radialCss, /touch-action: pan-y/); });
-
-const radial = projectIdentityRadial({ projection: projectionFixture(), versions: [] });
-await test('focus state URL round-trips with depth', () => { const state = focusRadialNode(radial.root, { ringPath: [] }, radial.root.children![0].id); assert.deepEqual(parseRadialLocation(radial.root, serializeRadialLocation(state)), state); });
-await test('immediate parent hides earlier graphical ancestors', () => { const group = radial.root.children!.find((node) => node.children?.length)!; const state = { ringPath: [group.id], inspectedNodeId: group.children![0].id, focusPath: [group.id, group.children![0].id] }; assert.equal(immediateParentRing(radial.root, state)?.id, group.id); });
+await test('eligible Profiles open recurring editorial operations by default', () => { assert.match(productClient, /eligibleProfile/); assert.match(productClient, /`\/editorial\?profileId=/); });
+await test('projects without approved identity enter linear configuration', () => assert.match(productClient, /: '\/workspace'/));
+await test('conventional editorial navigation exposes the authorized operating model', () => { for (const label of ['Hoy', 'Radar', 'Candidatos', 'Guiones', 'Producción', 'Publicaciones', 'Analítica']) assert.match(editorialWorkspace, new RegExp(`label: '${label}'`)); });
+await test('usual home asks what will be published today', () => assert.match(editorialWorkspace, /¿Qué vamos a publicar hoy\?/));
+await test('identity is a secondary configuration destination', () => { assert.match(editorialWorkspace, /Identidad y configuración/); assert.match(identityConfiguration, /Configuración ocasional/); });
+await test('active product code contains no radial navigation implementation', () => { assert.doesNotMatch(`${editorialWorkspace}\n${editorialCss}\n${identityConfiguration}`, /\b(?:radial|ring|orbit|anillo)\b/i); assert.equal(pathExists('src/app/identity-radial'), false); assert.equal(pathExists('src/lib/identity-radial'), false); });
 
 console.log(`Product entry gate tests: ${passed} passed, 0 failed.`);
 }
@@ -88,5 +83,5 @@ class MemoryReplica implements FileReplica {
   async write(entry: PortableManifestEntry, content: Uint8Array) { this.writes += 1; this.values.set(entry.stableId, content); }
   async verify(entry: PortableManifestEntry) { const value = this.values.get(entry.stableId); return Boolean(value && sha256(value) === entry.checksum); }
 }
-function projectionFixture(): CurrentInterviewProjection { return { profile: { id: 'p', tenantId: 't', ownerUserId: 'u', name: 'UAT', status: 'anamnesis_required', currentProfileVersionId: 'pv', createdAt: '2026-08-10T00:00:00Z', updatedAt: '2026-08-10T00:00:00Z' }, turns: [], evidence: [], hypotheses: [], gaps: [], contradictions: [], progress: { answeredTurns: 0, maxTurns: 6, coveredDimensions: 0, totalDimensions: 19, description: 'new' } }; }
+function pathExists(relativePath: string): boolean { return existsSync(path.join(root, relativePath)); }
 void main();

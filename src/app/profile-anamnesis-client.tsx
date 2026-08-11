@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { CurrentInterviewProjection, IdentityVersionRecord, ProfileSummaryProjection } from '@/lib/profile-anamnesis';
-import IdentityRadialExperience from './identity-radial/identity-radial-experience';
+import IdentityConfigurationPanel from './identity-configuration-panel';
 import ModelSettingsPanel from './model-settings-panel';
 import styles from './profile-shell.module.css';
 import { productCsrfHeader } from './product-csrf';
@@ -48,7 +48,7 @@ export default function ProfileAnamnesisClient() {
       if (error instanceof DOMException && error.name === 'AbortError') return;
       setMessage({
         kind: 'error',
-        text: 'No se pudo conectar con el servicio local de Anamnesis. El anillo no inventará un estado mientras PostgreSQL no responda.',
+        text: 'No se pudo conectar con el servicio local de Anamnesis. La interfaz no inventará un estado mientras PostgreSQL no responda.',
         diagnostic: 'NETWORK_OR_SERVICE_UNAVAILABLE',
       });
     } finally {
@@ -161,17 +161,17 @@ export default function ProfileAnamnesisClient() {
 
   return (
     <main className={styles.appShell}>
-      <a className="skip-link" href="#identity-workspace">Saltar a la experiencia de identidad</a>
+      <a className="skip-link" href="#identity-workspace">Saltar a identidad y configuración</a>
       <header className={styles.masthead}>
         <div className={styles.brandLockup}>
-          <span className={styles.brandMark} aria-hidden="true"><i /><i /></span>
-          <div><p>IMPULSO · Alpha 0.3</p><h1>Live Intelligence Pilot</h1></div>
+          <span className={styles.brandMark} aria-hidden="true">IM</span>
+          <div><p>IMPULSO · configuración</p><h1>Identidad y configuración</h1></div>
         </div>
         <div className={styles.environmentNote} aria-label="Entorno Alpha local">
           <span aria-hidden="true" />
           <div>
             <strong>{state.environment?.contextLabel ?? state.environment?.label ?? 'Verificando entorno local'}</strong>
-            <small>{state.environment ? `${state.environment.label} · ${persistenceLabel(state.environment.persistence)} · gateway BYOK configurable · Anamnesis antes del ciclo editorial` : 'Comprobando persistencia…'}</small>
+            <small>{state.environment ? `${state.environment.label} · ${persistenceLabel(state.environment.persistence)} · configuración ocasional del Profile` : 'Comprobando persistencia…'}</small>
           </div>
         </div>
       </header>
@@ -203,7 +203,7 @@ export default function ProfileAnamnesisClient() {
         ) : !projection ? (
           <EmptyWorkspace />
         ) : (
-          <IdentityRadialExperience
+          <IdentityConfigurationPanel
             projection={projection}
             versions={state.versions}
             busy={busy}
@@ -245,18 +245,18 @@ function ProfileSelector({ profiles, profileName, busy, onNameChange, onCreate, 
             <li key={profile.id}><button type="button" className={profile.selected ? styles.selectedProfile : undefined} aria-current={profile.selected ? 'page' : undefined} disabled={busy} onClick={() => { void onSelect(profile.id); }}><span>{profile.name}</span><small>{statusLabel(profile.lifecycleStatus)}</small></button></li>
           ))}</ul>
         </nav>
-        <p>El selector cambia el Profile activo mediante el límite de aplicación. No forma parte del drill-down radial.</p>
+        <p>El selector cambia el Profile activo mediante el límite de aplicación. La operación editorial permanece separada de esta configuración.</p>
       </div>
     </details>
   );
 }
 
 function LoadingWorkspace() {
-  return <section className={styles.loadingWorkspace} role="status" aria-live="polite"><span aria-hidden="true" /><p>Preparando Alpha 0.3</p><h2>Restaurando identidad desde PostgreSQL…</h2><small>El anillo aparecerá únicamente después de validar el estado durable.</small></section>;
+  return <section className={styles.loadingWorkspace} role="status" aria-live="polite"><span aria-hidden="true" /><p>Preparando configuración</p><h2>Restaurando identidad desde PostgreSQL…</h2><small>Los datos aparecerán únicamente después de validar el estado durable.</small></section>;
 }
 
 function EmptyWorkspace() {
-  return <section className={styles.emptyWorkspace}><p>Primer contexto</p><h2>Crea un Profile para comenzar</h2><span>La Anamnesis construye identidad antes de cualquier ciclo editorial. Nada se aprueba sin ReviewTask humana.</span></section>;
+  return <section className={styles.emptyWorkspace}><p>Configuración inicial</p><h2>Crea un Profile para comenzar</h2><span>La Anamnesis establece el mínimo seguro para trabajar. Nada se aprueba sin una ReviewTask humana.</span></section>;
 }
 
 function statusLabel(status: string): string {
@@ -273,7 +273,7 @@ function successMessage(action: string, payload: Record<string, unknown>): strin
 }
 
 function userErrorMessage(code: string): string {
-  if (code.includes('DATABASE')) return 'PostgreSQL local no está disponible. El anillo mantiene el último estado confirmado y no fabrica progreso.';
+  if (code.includes('DATABASE')) return 'PostgreSQL local no está disponible. La interfaz mantiene el último estado confirmado y no fabrica progreso.';
   if (code.includes('MIGRATION')) return 'La base Alpha no coincide con las migraciones esperadas. Revisa el estado antes de continuar.';
   if (code.includes('CONCURRENCY') || code.includes('REVISION')) return 'El estado cambió en otra operación. Recarga antes de volver a decidir.';
   if (code.includes('REVIEW')) return 'La tarea de revisión ya no acepta esa acción. Recarga para consultar su estado durable.';

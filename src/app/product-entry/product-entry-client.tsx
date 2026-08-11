@@ -99,7 +99,12 @@ export default function ProductEntryClient() {
 
   async function openImpulse(impulseId: string) {
     setBusy(true);
-    try { await command({ action: 'select', impulseId }); router.push('/workspace'); }
+    try {
+      await command({ action: 'select', impulseId });
+      const impulse = impulses.find((item) => item.id === impulseId);
+      const eligibleProfile = impulse?.profiles.find((profile) => profile.status === 'eligible');
+      router.push(eligibleProfile ? `/editorial?profileId=${encodeURIComponent(eligibleProfile.id)}` : '/workspace');
+    }
     catch (error) { setMessage(error instanceof Error ? error.message : 'No tienes acceso.'); setBusy(false); }
   }
 

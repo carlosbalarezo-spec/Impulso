@@ -3,13 +3,9 @@
 .brandLockup { display: flex; align-items: center; gap: 0.8rem; }
 .brandLockup p { margin: 0 0 0.15rem; color: var(--accent); font-size: 0.62rem; font-weight: 850; letter-spacing: 0.13em; text-transform: uppercase; }
 .brandLockup h1 { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(1.25rem, 2.6vw, 1.9rem); font-weight: 500; }
-.brandMark { position: relative; display: grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; border: 1px solid rgba(217, 255, 112, 0.5); border-radius: 50%; }
-.brandMark::before { width: 22px; height: 22px; border: 1px solid rgba(217, 255, 112, 0.3); border-radius: 50%; content: ''; }
-.brandMark i { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
-.brandMark i:first-child { top: 7px; right: 8px; }
-.brandMark i:last-child { bottom: 6px; left: 10px; opacity: 0.6; }
+.brandMark { display: grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; border: 1px solid rgba(217, 255, 112, 0.5); border-radius: 12px; color: var(--accent); font-size: 0.7rem; font-weight: 900; letter-spacing: -0.04em; }
 .environmentNote { display: flex; align-items: center; gap: 0.55rem; color: var(--muted); font-size: 0.72rem; }
-.environmentNote > span { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px rgba(145, 228, 183, 0.07); }
+.environmentNote > span { width: 8px; height: 8px; border-radius: 2px; background: var(--green); box-shadow: 0 0 0 4px rgba(145, 228, 183, 0.07); }
 .environmentNote div { display: grid; }
 .environmentNote strong { color: var(--green); }
 .environmentNote small { color: var(--muted); }
@@ -38,9 +34,53 @@
 .notice details { color: var(--muted); }
 .notice code { display: block; overflow-wrap: anywhere; }
 .loadingWorkspace, .emptyWorkspace { display: flex; min-height: 58vh; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 24px; padding: 2rem; background: rgba(255, 255, 255, 0.02); text-align: center; }
-.loadingWorkspace > span { width: 110px; height: 110px; border: 1px dashed rgba(217, 255, 112, 0.5); border-radius: 50%; box-shadow: inset 0 0 0 28px rgba(217, 255, 112, 0.025); }
+.loadingWorkspace > span { width: min(100%, 240px); height: 8px; border-radius: 3px; background: linear-gradient(90deg, var(--border), var(--accent), var(--border)); }
 .loadingWorkspace p, .emptyWorkspace p { margin: 1rem 0 0.3rem; color: var(--accent); font-size: 0.65rem; font-weight: 820; letter-spacing: 0.12em; text-transform: uppercase; }
 .loadingWorkspace h2, .emptyWorkspace h2 { margin-bottom: 0.4rem; font-family: Georgia, 'Times New Roman', serif; font-weight: 500; }
 .loadingWorkspace small, .emptyWorkspace span { max-width: 520px; color: var(--muted); }
 @media (max-width: 860px) { .contextBar { grid-template-columns: 1fr; } .masthead { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 620px) { .masthead { padding: 0.85rem; } .environmentNote { width: 100%; } .contextBar { padding: 0.65rem; } .profileSelector > summary { align-items: flex-start; flex-direction: column; gap: 0.2rem; } .profileSelectorBody form > div { grid-template-columns: 1fr; } .workspace { padding: 0.65rem 0.65rem 2rem; } }
+
+.identityConfiguration { display: grid; gap: 1rem; }
+.identityIntro { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; border: 1px solid var(--border); border-radius: 22px; padding: clamp(1.2rem, 3vw, 2rem); background: linear-gradient(145deg, rgba(217, 255, 112, 0.07), rgba(255, 255, 255, 0.02)); }
+.identityIntro h2, .sectionHeading h2, .nextAction h2, .reviewSurface h2 { margin: 0.2rem 0 0.45rem; font-family: Georgia, 'Times New Roman', serif; font-weight: 500; }
+.identityIntro p, .sectionHeading p, .nextAction p, .reviewSurface p { margin: 0; color: var(--muted); }
+.eyebrow { margin: 0; color: var(--accent) !important; font-size: 0.64rem; font-weight: 850; letter-spacing: 0.12em; text-transform: uppercase; }
+.editorialLink { min-height: 44px; flex: 0 0 auto; border: 1px solid rgba(217, 255, 112, 0.5); border-radius: 12px; padding: 0.75rem 1rem; background: var(--accent); color: #07100e; font-weight: 800; text-decoration: none; }
+.identityMetrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6rem; }
+.identityMetrics > div { display: grid; gap: 0.3rem; min-width: 0; border: 1px solid var(--border); border-radius: 14px; padding: 0.9rem; background: rgba(255, 255, 255, 0.02); }
+.identityMetrics span { color: var(--muted); font-size: 0.66rem; }
+.identityMetrics strong { overflow-wrap: anywhere; }
+.nextAction, .reviewSurface { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 0.8fr); align-items: start; gap: 1rem; border: 1px solid rgba(217, 255, 112, 0.25); border-radius: 18px; padding: 1.1rem; background: rgba(217, 255, 112, 0.035); }
+.nextAction form, .nextAction form > div, .reviewSurface > label { display: grid; gap: 0.55rem; }
+.nextAction textarea, .reviewSurface textarea { width: 100%; resize: vertical; }
+.nextAction button, .reviewSurface button, .editorialLink { min-height: 44px; }
+.secondaryButton { border-color: var(--border) !important; background: transparent !important; color: var(--text) !important; }
+.consent { display: grid; grid-template-columns: auto 1fr; gap: 0.55rem; margin-bottom: 0.7rem; color: var(--muted); font-size: 0.72rem; }
+.identityGroups { display: grid; gap: 0.8rem; }
+.sectionHeading { padding: 0.5rem 0; }
+.identityGroup { display: grid; grid-template-columns: minmax(190px, 0.36fr) minmax(0, 1fr); gap: 1rem; border: 1px solid var(--border); border-radius: 18px; padding: 1rem; background: rgba(255, 255, 255, 0.018); }
+.identityGroup h3 { margin: 0; }
+.identityGroup > div p { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.75rem; }
+.identityGroup dl { display: grid; gap: 0; margin: 0; }
+.identityRow { display: grid; grid-template-columns: minmax(160px, 0.45fr) minmax(0, 1fr); gap: 0.8rem; border-top: 1px solid var(--border); padding: 0.8rem 0; }
+.identityRow:first-child { border-top: 0; padding-top: 0; }
+.identityRow dt { display: grid; align-content: start; justify-items: start; gap: 0.35rem; font-weight: 750; }
+.identityRow dt span { border: 1px solid var(--border); border-radius: 6px; padding: 0.18rem 0.35rem; color: var(--muted); font-size: 0.58rem; font-weight: 800; text-transform: uppercase; }
+.identityRow dt span[data-status='supported'] { border-color: rgba(145, 228, 183, 0.45); color: var(--green); }
+.identityRow dt span[data-status='inference'] { border-color: rgba(255, 210, 118, 0.45); color: #ffd276; }
+.identityRow dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.identityRow dd small { display: block; margin-top: 0.35rem; color: var(--muted); }
+.reviewSurface { border-color: rgba(255, 210, 118, 0.4); background: rgba(255, 210, 118, 0.035); }
+.reviewButtons { display: flex; flex-wrap: wrap; gap: 0.5rem; grid-column: 2; }
+.reviewButtons button[data-action='approve'] { background: var(--accent); color: #07100e; }
+.reviewButtons button[data-action='reject'] { border-color: var(--red); color: var(--red); }
+.identityHistory { border: 1px solid var(--border); border-radius: 18px; padding: 1rem; }
+.identityHistory > p { color: var(--muted); }
+.identityHistory ol { display: grid; gap: 0.55rem; margin: 0; padding: 0; list-style: none; }
+.identityHistory li { display: grid; gap: 0.3rem; border-top: 1px solid var(--border); padding-top: 0.7rem; }
+.identityHistory li > div { display: flex; justify-content: space-between; gap: 0.7rem; }
+.identityHistory li span, .identityHistory li small { color: var(--muted); }
+@media (max-width: 980px) { .identityMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .identityGroup { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .identityIntro { align-items: stretch; flex-direction: column; } .nextAction, .reviewSurface { grid-template-columns: 1fr; } .reviewButtons { grid-column: 1; } .identityRow { grid-template-columns: 1fr; } }
+@media (max-width: 440px) { .identityMetrics { grid-template-columns: 1fr; } }

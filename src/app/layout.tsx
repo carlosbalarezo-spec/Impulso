@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "IMPULSO — Identity Radial Experience",
-  description: "Navegación radial accesible para construir y revisar identidad con evidencia, inferencias y aprobación humana.",
+  title: "IMPULSO — Operaciones editoriales",
+  description: "Monitoreo, candidatos, evidencia, guiones, producción, publicación y analítica con supervisión humana.",
 };
 
 export default function RootLayout({

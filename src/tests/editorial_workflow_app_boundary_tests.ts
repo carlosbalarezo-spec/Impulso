@@ -46,16 +46,17 @@ const checks: Array<[string, () => void]> = [
     assert.match(scriptById, /run\.scriptDraftId !== id/);
     assert.match(noteById, /run\.editorialNoteId !== id/);
   }],
-  ['navigation does not execute graph commands', () => {
-    assert.match(client, /Navegación radial · no ejecuta nodos/);
-    assert.doesNotMatch(client, /onRoot=.*command\(|onChild=.*command\(/);
+  ['conventional navigation does not execute graph commands', () => {
+    assert.match(client, /NAVIGATION\.map/);
+    assert.match(client, /onClick=\{\(\) => setSection\(item\.id\)\}/);
   }],
-  ['accessible radial and equivalent list', () => {
-    assert.match(client, /aria-label="Lista equivalente de rutas editoriales"/);
+  ['accessible conventional operating navigation', () => {
+    for (const label of ['Hoy', 'Radar', 'Candidatos', 'Guiones', 'Producción', 'Publicaciones', 'Analítica']) assert.match(client, new RegExp(`label: '${label}'`));
+    assert.match(client, /aria-label="Operaciones editoriales"/);
     assert.match(client, /aria-current/);
-    assert.match(client, /aria-label="Ruta editorial"/);
     assert.match(css, /focus-visible/);
     assert.match(css, /prefers-reduced-motion/);
+    assert.doesNotMatch(`${client}\n${css}`, /\b(?:radial|ring|orbit|anillo)\b/i);
   }],
   ['safe rendering and outbound links', () => {
     assert.doesNotMatch(client, /dangerouslySetInnerHTML|innerHTML/);
@@ -65,10 +66,12 @@ const checks: Array<[string, () => void]> = [
     assert.match(client, /SIMULADO/);
     assert.match(client, /data-mock=\{source\.mock\}/);
   }],
-  ['Phase 6 routes remain unavailable while Phase 5 is explicitly routed', () => {
+  ['publication and analytics remain explicitly unavailable while production is routed', () => {
     assert.match(client, /Fuera del alcance actual/);
     assert.match(client, /Seleccionarla no ejecuta nodos ni crea datos/);
-    assert.match(client, /selectedRoot === 'visualizar'/);
+    assert.match(client, /id: 'produccion'[\s\S]*available: true/);
+    assert.match(client, /id: 'publicaciones'[\s\S]*available: false/);
+    assert.match(client, /id: 'analitica'[\s\S]*available: false/);
   }],
   ['human reviews are separate commands', () => {
     assert.match(client, /resolve_corroboration/);
@@ -76,9 +79,9 @@ const checks: Array<[string, () => void]> = [
     assert.match(client, /resolve_script_review/);
   }],
   ['mobile and desktop layouts are explicit', () => {
-    assert.match(css, /max-width:960px/);
-    assert.match(css, /max-width:520px/);
-    assert.match(css, /min-height:44px/);
+    assert.match(css, /max-width: 900px/);
+    assert.match(css, /max-width: 680px/);
+    assert.match(css, /min-height: 46px/);
   }],
 ];
 

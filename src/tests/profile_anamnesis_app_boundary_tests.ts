@@ -129,24 +129,23 @@ async function main() {
   const clientSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'profile-anamnesis-client.tsx'), 'utf8');
   const modelSettingsSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'model-settings-panel.tsx'), 'utf8');
   const modelSettingsRouteSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'model-settings', 'route.ts'), 'utf8');
-  const radialDirectory = path.join(process.cwd(), 'src', 'app', 'identity-radial');
-  const experienceSource = fs.readFileSync(path.join(radialDirectory, 'identity-radial-experience.tsx'), 'utf8');
-  const navigatorSource = fs.readFileSync(path.join(radialDirectory, 'radial-ring-navigator.tsx'), 'utf8');
-  const panelSource = fs.readFileSync(path.join(radialDirectory, 'radial-context-panel.tsx'), 'utf8');
-  const modelStatusChipSource = fs.readFileSync(path.join(radialDirectory, 'model-status-chip.tsx'), 'utf8');
-  const radialSource = `${clientSource}\n${experienceSource}\n${navigatorSource}\n${panelSource}`;
-  const cssSource = `${fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8')}\n${fs.readFileSync(path.join(radialDirectory, 'identity-radial.module.css'), 'utf8')}`;
-  assert.match(experienceSource, /<label htmlFor="radial-interview-answer">/);
+  const identitySource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'identity-configuration-panel.tsx'), 'utf8');
+  const identityRadialAppDirectory = path.join(process.cwd(), 'src', 'app', 'identity-radial');
+  const identityRadialDomainDirectory = path.join(process.cwd(), 'src', 'lib', 'identity-radial');
+  const uiSource = `${clientSource}\n${identitySource}`;
+  const cssSource = `${fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8')}\n${fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'profile-shell.module.css'), 'utf8')}`;
+  assert.match(identitySource, /<label htmlFor="identity-interview-answer">/);
   assert.match(clientSource, /aria-live="polite"/);
-  assert.match(navigatorSource, /dimensiones desarrolladas/);
+  assert.match(identitySource, /Dimensiones desarrolladas/);
   assert.match(clientSource, /className="skip-link"/);
-  assert.doesNotMatch(radialSource, /dangerouslySetInnerHTML/);
-  assert.match(cssSource, /@media \(max-width: 640px\)/);
+  assert.doesNotMatch(uiSource, /dangerouslySetInnerHTML/);
+  assert.equal(fs.existsSync(identityRadialAppDirectory), false);
+  assert.equal(fs.existsSync(identityRadialDomainDirectory), false);
+  assert.match(cssSource, /@media \(max-width: (?:620|720)px\)/);
   assert.match(cssSource, /:focus-visible/);
-  assert.match(cssSource, /min-height: 50px/);
-  assert.match(navigatorSource, /<button/);
-  assert.match(navigatorSource, /onKeyDown=/);
-  assert.doesNotMatch(navigatorSource, /role="button"/);
+  assert.match(cssSource, /min-height: 44px/);
+  assert.match(identitySource, /<button/);
+  assert.doesNotMatch(identitySource, /role="button"/);
 
   const expiredSession = {
     id: 'credential-expired', providerId: 'openrouter', storageMode: 'session' as const, available: false,
@@ -173,7 +172,6 @@ async function main() {
   assert(usabilityGate >= 0 && successBanner > usabilityGate);
   assert.match(modelSettingsSource, /Reintroduce la API key/);
   assert.match(modelSettingsSource, /window\.dispatchEvent\(new Event\(MODEL_SETTINGS_UPDATED_EVENT\)\)/);
-  assert.match(modelStatusChipSource, /window\.addEventListener\(MODEL_SETTINGS_UPDATED_EVENT, load\)/);
   assert.equal(MODEL_SETTINGS_UPDATED_EVENT, 'impulso:model-settings-updated');
   assert.doesNotMatch(modelSettingsRouteSource, /case 'probe_openrouter_pinned_route/);
 
@@ -185,7 +183,7 @@ async function main() {
   console.log('[PASS] UI boundary: keyboard focus, touch targets, and mobile layout are explicit');
   console.log('[PASS] UI boundary: an expired Session-only credential is never reused without a new key');
   console.log('[PASS] UI boundary: the success banner is gated by an available returned credential');
-  console.log('[PASS] UI boundary: active-model surfaces refresh from the authoritative server projection');
+  console.log('[PASS] UI boundary: abandoned radial app and domain directories are removed');
   console.log('[PASS] API boundary: temporary OpenRouter inference probes are not exposed by the model-settings route');
   console.log('Profile Anamnesis application/UI boundary tests: 10 passed, 0 failed.');
 }

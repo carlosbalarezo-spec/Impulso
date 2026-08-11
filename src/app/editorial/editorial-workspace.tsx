@@ -1,6 +1,7 @@
 'use client';
 
-import type { CSSProperties, FormEvent } from 'react';
+import type { FormEvent } from 'react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { EditorialWorkspaceProjection } from '@/lib/editorial-workflow/types';
 import type { ProductionWorkspaceProjection } from '@/lib/production-workflow/types';
@@ -9,18 +10,17 @@ import { productCsrfHeader } from '../product-csrf';
 import { ProductionPanel, ProductionReviewPanel } from './production-panels';
 
 type ProfileSummary = { id: string; name: string; status: string; selected: boolean };
-type RootRouteId = 'detectar' | 'evaluar' | 'narrar' | 'visualizar' | 'verificar' | 'preparar' | 'medir' | 'aprender';
-type RouteNode = { id: RootRouteId; label: string; description: string; phase: 4 | 5 | 6 | 7; children: Array<{ id: string; label: string }> };
+type SectionId = 'hoy' | 'radar' | 'candidatos' | 'guiones' | 'produccion' | 'publicaciones' | 'analitica';
+type NavigationItem = { id: SectionId; label: string; description: string; available: boolean };
 
-const ROUTES: RouteNode[] = [
-  { id: 'detectar', label: 'Detectar', description: 'Importa fuentes manuales y observa su cola.', phase: 4, children: [{ id: 'fuentes', label: 'Fuentes' }, { id: 'cola', label: 'Cola' }, { id: 'corroboracion', label: 'Corroboración' }, { id: 'monitoreo', label: 'Monitoreo' }] },
-  { id: 'evaluar', label: 'Evaluar', description: 'Inspecciona score, política, claims y riesgos.', phase: 4, children: [{ id: 'relevancia', label: 'Relevancia' }, { id: 'riesgo', label: 'Riesgo' }, { id: 'fuente', label: 'Fuente' }, { id: 'prioridad', label: 'Prioridad' }] },
-  { id: 'narrar', label: 'Narrar', description: 'Revisa notas, guiones y citas.', phase: 4, children: [{ id: 'angulo', label: 'Ángulo' }, { id: 'hook', label: 'Hook' }, { id: 'voz', label: 'Voz' }, { id: 'citas', label: 'Citas' }] },
-  { id: 'visualizar', label: 'Visualizar', description: 'Construye el paquete, storyboard y manifiesto de assets desde un guion aprobado.', phase: 5, children: [{ id: 'clips', label: 'Clips' }, { id: 'overlays', label: 'Overlays' }, { id: 'prompt', label: 'Prompt' }, { id: 'disclosure', label: 'Disclosure' }] },
-  { id: 'verificar', label: 'Verificar', description: 'Resuelve revisiones humanas visibles.', phase: 4, children: [{ id: 'fuentes', label: 'Fuentes' }, { id: 'riesgos', label: 'Riesgos' }, { id: 'bloqueos', label: 'Bloqueos' }, { id: 'aprobacion', label: 'Aprobación humana' }] },
-  { id: 'preparar', label: 'Preparar', description: 'Reservado para publicación y distribución.', phase: 6, children: [{ id: 'checklist', label: 'Checklist' }, { id: 'copy', label: 'Copy' }, { id: 'exportar', label: 'Exportar' }, { id: 'retener', label: 'Retener' }] },
-  { id: 'medir', label: 'Medir', description: 'Reservado para métricas verificadas.', phase: 6, children: [{ id: 'vistas', label: 'Vistas' }, { id: 'retencion', label: 'Retención' }, { id: 'comentarios', label: 'Comentarios' }, { id: 'sentimiento', label: 'Sentimiento' }] },
-  { id: 'aprender', label: 'Aprender', description: 'Reservado para aprendizaje revisado.', phase: 6, children: [{ id: 'patrones', label: 'Patrones' }, { id: 'ajustes', label: 'Ajustes' }, { id: 'memoria', label: 'Memoria' }, { id: 'detectar-mejor', label: 'Detectar mejor' }] },
+const NAVIGATION: NavigationItem[] = [
+  { id: 'hoy', label: 'Hoy', description: 'Trabajo, bloqueos, aprobaciones y próximas acciones.', available: true },
+  { id: 'radar', label: 'Radar', description: 'Registro manual de fuentes reales y monitoreo disponible.', available: true },
+  { id: 'candidatos', label: 'Candidatos', description: 'Cola priorizada, evidencia y decisión editorial humana.', available: true },
+  { id: 'guiones', label: 'Guiones', description: 'Notas, guiones, citas y versiones aprobadas.', available: true },
+  { id: 'produccion', label: 'Producción', description: 'Paquetes, assets, QA y aprobación humana final.', available: true },
+  { id: 'publicaciones', label: 'Publicaciones', description: 'Exportación y publicación verificable.', available: false },
+  { id: 'analitica', label: 'Analítica', description: 'Resultados medidos y aprendizaje del próximo ciclo.', available: false },
 ];
 
 export default function EditorialWorkspace() {
@@ -28,8 +28,7 @@ export default function EditorialWorkspace() {
   const [profileId, setProfileId] = useState('');
   const [workspace, setWorkspace] = useState<EditorialWorkspaceProjection>();
   const [production, setProduction] = useState<ProductionWorkspaceProjection>();
-  const [selectedRoot, setSelectedRoot] = useState<RootRouteId>('detectar');
-  const [selectedChild, setSelectedChild] = useState<string>();
+  const [section, setSection] = useState<SectionId>('hoy');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
@@ -101,48 +100,61 @@ export default function EditorialWorkspace() {
     finally { setBusy(false); }
   }
 
-  const activeRoute = ROUTES.find((route) => route.id === selectedRoot)!;
+  const activeSection = NAVIGATION.find((item) => item.id === section)!;
   const activeProfile = profiles.find((profile) => profile.id === profileId);
-  const childLabel = activeRoute.children.find((child) => child.id === selectedChild)?.label;
 
   return (
     <main className={styles.page}>
-      <header className={styles.header}>
-        <div><p className={styles.kicker}>IMPULSO · Fases 4–5</p><h1>Editorial y producción con evidencia</h1><p>Fuente → guion aprobado → paquete de producción → QA audiovisual → aprobación humana final.</p></div>
-        <div className={styles.headerActions}>
-          <label>Perfil activo<select value={profileId} onChange={(event) => { void selectProfile(event.target.value); }}>{profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>
-          <a href={`/?profileId=${encodeURIComponent(profileId)}`}>Volver a Identidad</a>
+      <div className={styles.appFrame}>
+        <aside className={styles.sidebar}>
+          <Link className={styles.logo} href="/editorial"><span>IM</span><strong>IMPULSO</strong></Link>
+          <nav aria-label="Operaciones editoriales"><ul>{NAVIGATION.map((item) => <li key={item.id}><button type="button" aria-current={section === item.id ? 'page' : undefined} data-available={item.available} onClick={() => setSection(item.id)}><span>{item.label}</span>{!item.available && <small>Próximo</small>}</button></li>)}</ul></nav>
+          <div className={styles.sidebarSecondary}><Link href={`/workspace?profileId=${encodeURIComponent(profileId)}`}>Identidad y configuración</Link><Link href="/">Cambiar de Impulse</Link></div>
+        </aside>
+        <div className={styles.mainColumn}>
+          <header className={styles.header}>
+            <div><p className={styles.kicker}>Operaciones editoriales</p><h1>¿Qué vamos a publicar hoy?</h1><p>De una fuente real a una decisión humana, con evidencia y próximos pasos visibles.</p></div>
+            <div className={styles.headerActions}><label>Perfil activo<select value={profileId} onChange={(event) => { void selectProfile(event.target.value); }}>{profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label></div>
+          </header>
+          <section className={styles.identityGate} aria-label="Contexto editorial">
+            <div><span>Perfil</span><strong>{activeProfile?.name ?? 'Cargando…'}</strong></div><div><span>IdentityVersion activa</span><strong>{workspace?.activeIdentityVersion ? `v${workspace.activeIdentityVersion}` : '—'}</strong></div><div><span>Candidatos</span><strong>{workspace?.candidates.length ?? 0}</strong></div><div><span>Aprobaciones pendientes</span><strong>{(workspace?.pendingReviews.length ?? 0) + (production?.pendingReviews.length ?? 0)}</strong></div>
+          </section>
+          {message && <p className={styles.success} role="status">{message}</p>}{error && <p className={styles.error} role="alert">{error}</p>}
+          <section className={styles.sectionContent} aria-live="polite">
+            <header className={styles.sectionHeader}><p className={styles.kicker}>{activeSection.available ? 'Disponible' : 'Próximo'}</p><h2>{activeSection.label}</h2><p>{activeSection.description}</p></header>
+            <SectionPanel section={section} profileId={profileId} workspace={workspace} production={production} busy={busy} command={command} productionCommand={productionCommand} />
+          </section>
         </div>
-      </header>
-      <section className={styles.identityGate} aria-label="Puerta de entrada editorial">
-        <div><span>Perfil</span><strong>{activeProfile?.name ?? 'Cargando…'}</strong></div><div><span>IdentityVersion activa</span><strong>{workspace?.activeIdentityVersion ? `v${workspace.activeIdentityVersion}` : '—'}</strong></div><div><span>Autoridad</span><strong>Graph + ReviewTask</strong></div><div><span>Estado</span><strong>{workspace?.eligible ? 'Elegible' : 'Validando'}</strong></div>
-      </section>
-      {message && <p className={styles.success} role="status">{message}</p>}{error && <p className={styles.error} role="alert">{error}</p>}
-      <nav className={styles.breadcrumb} aria-label="Ruta editorial"><button type="button" onClick={() => setSelectedChild(undefined)}>Ciclo editorial</button><span aria-hidden="true">/</span><button type="button" onClick={() => setSelectedChild(undefined)} aria-current={!selectedChild ? 'page' : undefined}>{activeRoute.label}</button>{selectedChild && <><span aria-hidden="true">/</span><span aria-current="page">{childLabel}</span></>}</nav>
-      <div className={styles.workspace}>
-        <section className={styles.radialColumn} aria-labelledby="radial-heading">
-          <div className={styles.radialHeading}><p className={styles.kicker}>Navegación radial · no ejecuta nodos</p><h2 id="radial-heading">{childLabel ?? activeRoute.label}</h2></div>
-          <RadialNavigation route={activeRoute} selectedRoot={selectedRoot} selectedChild={selectedChild} onRoot={(id) => { setSelectedRoot(id); setSelectedChild(undefined); }} onChild={setSelectedChild} />
-          <ol className={styles.equivalentList} aria-label="Lista equivalente de rutas editoriales">{ROUTES.map((route) => <li key={route.id}><button type="button" aria-current={selectedRoot === route.id ? 'page' : undefined} onClick={() => { setSelectedRoot(route.id); setSelectedChild(undefined); }}>{route.label}<span>Fase {route.phase}</span></button></li>)}</ol>
-        </section>
-        <section className={styles.contextPanel} aria-live="polite">
-          <p className={styles.kicker}>Contexto de ruta</p><h2>{activeRoute.label}{childLabel ? ` · ${childLabel}` : ''}</h2><p>{activeRoute.description}</p>
-          {selectedRoot === 'visualizar' ? <ProductionPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /> : selectedRoot === 'verificar' ? <><ReviewPanel profileId={profileId} workspace={workspace} busy={busy} command={command} /><ProductionReviewPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /></> : activeRoute.phase !== 4 ? <UnavailablePhase phase={activeRoute.phase} /> : selectedRoot === 'detectar' ? <DetectPanel profileId={profileId} workspace={workspace} busy={busy} command={command} /> : selectedRoot === 'evaluar' ? <EvaluatePanel workspace={workspace} /> : <NarratePanel workspace={workspace} />}
-        </section>
       </div>
     </main>
   );
 }
 
-function RadialNavigation({ route, selectedRoot, selectedChild, onRoot, onChild }: { route: RouteNode; selectedRoot: RootRouteId; selectedChild?: string; onRoot(id: RootRouteId): void; onChild(id: string | undefined): void }) {
-  const nodes: Array<{ id: string; label: string; phase?: number }> = selectedChild === undefined ? ROUTES : route.children;
-  return <div className={styles.ring} data-depth={selectedChild ? 'child' : 'root'}>
-    <div className={styles.ringCenter}>{selectedChild ? <button type="button" onClick={() => onChild(undefined)}><span aria-hidden="true">←</span> {route.label}</button> : <><span>Ciclo</span><strong>Editorial</strong><small>Fases 4–5</small></>}</div>
-    {nodes.map((node, index) => {
-      const child = node.phase === undefined; const rootId = child ? selectedRoot : node.id as RootRouteId;
-      return <button type="button" key={node.id} className={styles.ringNode} style={{ '--angle': `${(360 / nodes.length) * index}deg` } as CSSProperties} aria-current={child ? node.id === selectedChild ? 'page' : undefined : rootId === selectedRoot ? 'page' : undefined} onClick={() => child ? onChild(node.id) : onRoot(rootId)}><span>{node.label}</span>{node.phase && <small>F{node.phase}</small>}</button>;
-    })}
-    {!selectedChild && <button type="button" className={styles.enterChildren} onClick={() => onChild(route.children[0].id)}>Explorar {route.label} →</button>}
+function SectionPanel({ section, profileId, workspace, production, busy, command, productionCommand }: {
+  section: SectionId;
+  profileId: string;
+  workspace?: EditorialWorkspaceProjection;
+  production?: ProductionWorkspaceProjection;
+  busy: boolean;
+  command(action: string, payload: Record<string, unknown>): Promise<boolean>;
+  productionCommand(action: string, payload: Record<string, unknown>): Promise<boolean>;
+}) {
+  if (section === 'hoy') return <TodayPanel profileId={profileId} workspace={workspace} production={production} busy={busy} command={command} />;
+  if (section === 'radar') return <DetectPanel profileId={profileId} workspace={workspace} busy={busy} command={command} />;
+  if (section === 'candidatos') return <><EvaluatePanel workspace={workspace} /><ReviewPanel profileId={profileId} workspace={workspace} busy={busy} command={command} /></>;
+  if (section === 'guiones') return <NarratePanel workspace={workspace} />;
+  if (section === 'produccion') return <><ProductionPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /><ProductionReviewPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /></>;
+  return <UnavailablePhase phase={6} />;
+}
+
+function TodayPanel({ profileId, workspace, production, busy, command }: PanelProps & { production?: ProductionWorkspaceProjection }) {
+  const pendingCandidates = workspace?.candidates.filter((candidate) => ['evaluated', 'needs_corroboration', 'ready_for_note', 'in_review'].includes(candidate.status)) ?? [];
+  const approvedScripts = workspace?.scriptVersions.length ?? 0;
+  const productionBlockers = production?.runs.filter((run) => run.status !== 'completed').length ?? 0;
+  return <div className={styles.todayGrid}>
+    <section className={styles.todaySummary}><div><span>Por decidir</span><strong>{pendingCandidates.length}</strong><small>candidatos activos</small></div><div><span>Listos para producción</span><strong>{approvedScripts}</strong><small>guiones aprobados</small></div><div><span>En producción / QA</span><strong>{productionBlockers}</strong><small>paquetes no completados</small></div></section>
+    <section className={styles.todayQueue}><div className={styles.panelToolbar}><div><p className={styles.kicker}>Próxima acción</p><h3>Decisiones humanas pendientes</h3></div><span>{workspace?.pendingReviews.length ?? 0} editoriales</span></div><ReviewPanel profileId={profileId} workspace={workspace} busy={busy} command={command} /></section>
+    {!pendingCandidates.length && !workspace?.pendingReviews.length && <EmptyState text="No hay candidatos pendientes. Abre Radar para registrar una fuente y crear el próximo candidato." />}
   </div>;
 }
 
