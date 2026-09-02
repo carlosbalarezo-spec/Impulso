@@ -49,7 +49,6 @@ export function ProductionPanel({ profileId, workspace, busy, command, exportPac
           {handoff.qaChecks?.length ? <ul>{handoff.qaChecks.map((check) => <li key={check.id}><strong>{check.status.toUpperCase()} · {check.id}</strong> — {check.detail}</li>)}</ul> : null}
           {finalVideo && run && <div>
             {/* SRT evidence is downloadable beside the player; browsers require WebVTT for a native track. */}
-            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
             <video controls preload="metadata" width="270" aria-describedby={`captions-${finalVideo.id}`} src={artifactHref(profileId, run.id, finalVideo.id)} />
             <p id={`captions-${finalVideo.id}`}><a href={artifactHref(profileId, run.id, finalVideo.id)} download={finalVideo.fileName}>Descargar MP4 verificado</a>{captions && <> · <a href={artifactHref(profileId, run.id, captions.id)} download={captions.fileName}>Descargar subtítulos SRT verificados</a></>}</p>
           </div>}
