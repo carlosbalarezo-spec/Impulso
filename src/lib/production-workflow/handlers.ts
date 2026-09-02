@@ -1,6 +1,6 @@
 import { GraphKernelError, NodeRegistry, isJsonObject, payloadOf, type JsonObject, type NodeExecutionContext, type NodeExecutionResult, type StatePatch } from '../graph-kernel';
 import type { ProductionRepository } from './repository';
-import type { MediaOutputInput, ProductionAdapter, ProductionDocument, ProductionIdFactory, ProductionQaCheck, ProductionScope, ScriptVersionRecord } from './types';
+import type { MediaOutputInput, ProductionAdapter, ProductionDocument, ProductionIdFactory, ProductionQaCheck, ProductionScope, ProductionVideoSpec, ScriptVersionRecord } from './types';
 import { PRODUCTION_POLICY_VERSION } from './types';
 import { stableApprovedMediaHash, stableId, stablePackageHash } from './validation';
 
@@ -28,7 +28,7 @@ async function buildPackage(context: NodeExecutionContext, dependencies: Paramet
     };
     const record = { ...unsigned, immutableHash: stablePackageHash(unsigned) };
     document.packages.push(record);
-    document.runs.push({ id: context.graphRunId, tenantId: scope.tenantId, userId: scope.userId, profileId: scope.profileId, scriptVersionId: dependencies.script.id, scriptImmutableHash: dependencies.script.immutableHash, status: 'awaiting_plan_review', packageId, createdAt: now, updatedAt: now });
+    document.runs.push({ id: context.graphRunId, tenantId: scope.tenantId, userId: scope.userId, profileId: scope.profileId, scriptVersionId: dependencies.script.id, scriptImmutableHash: dependencies.script.immutableHash, videoSpec: requireVideoSpec(input), status: 'awaiting_plan_review', packageId, createdAt: now, updatedAt: now });
     return record;
   });
   context.recordToolCall(stableId('call', context.graphRunId, context.nodeId), payloadOf({ capability: dependencies.adapter.id, externalRequest: false, sceneCount: productionPackage.storyboard.length, assetCount: productionPackage.assets.length }));
@@ -127,4 +127,5 @@ function scopeFromState(context: NodeExecutionContext): ProductionScope { return
 function requireObject(value: unknown, label: string): JsonObject { if (!isJsonObject(value)) throw new GraphKernelError('INVALID_PRODUCTION_PAYLOAD', `${label} must be an object`); return value; }
 function requireString(value: JsonObject, key: string): string { const item = value[key]; if (typeof item !== 'string' || !item) throw new GraphKernelError('INVALID_PRODUCTION_PAYLOAD', `${key} must be a non-empty string`); return item; }
 function optionalString(value: unknown): string | undefined { return typeof value === 'string' && value ? value : undefined; }
+function requireVideoSpec(value: JsonObject): ProductionVideoSpec { const spec = value.videoSpec; if (!isJsonObject(spec)) throw new GraphKernelError('INVALID_PRODUCTION_PAYLOAD', 'videoSpec must be present'); return spec as unknown as ProductionVideoSpec; }
 function patch(path: string, value: string): StatePatch { return { op: 'replace', path, value }; }

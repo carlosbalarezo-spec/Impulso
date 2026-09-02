@@ -4,8 +4,30 @@ import type { ScriptSegment, ScriptVersionRecord } from '../editorial-workflow/t
 
 export const PRODUCTION_GRAPH_ID = 'production_package_qa';
 export const PRODUCTION_GRAPH_VERSION = 'v1.0.0';
-export const PRODUCTION_SCHEMA_VERSION = 1;
+export const PRODUCTION_SCHEMA_VERSION = 2;
 export const PRODUCTION_POLICY_VERSION = 'phase5-production-qa-v1';
+
+export interface ProductionVideoSpec {
+  language: 'es-PE';
+  targetDurationSeconds: number;
+  durationToleranceSeconds: number;
+  width: 1080;
+  height: 1920;
+  aspectRatio: '9:16';
+  fps: 24 | 25 | 30 | 60;
+  platforms: Array<'youtube_shorts' | 'instagram_reels' | 'tiktok'>;
+}
+
+export const DEFAULT_PRODUCTION_VIDEO_SPEC: ProductionVideoSpec = {
+  language: 'es-PE',
+  targetDurationSeconds: 60,
+  durationToleranceSeconds: 3,
+  width: 1080,
+  height: 1920,
+  aspectRatio: '9:16',
+  fps: 30,
+  platforms: ['youtube_shorts', 'instagram_reels', 'tiktok'],
+};
 
 export type ProductionActor = ActorScope;
 export type ProductionScope = ProfileScope;
@@ -26,6 +48,7 @@ export interface ProductionRunRecord {
   profileId: string;
   scriptVersionId: string;
   scriptImmutableHash: string;
+  videoSpec: ProductionVideoSpec;
   status: ProductionRunStatus;
   packageId?: string;
   latestMediaOutputId?: string;
@@ -178,6 +201,53 @@ export interface ProductionCommandReceipt {
   recordedAt: string;
 }
 
+export type OpenMontageArtifactRole =
+  | 'final_video'
+  | 'captions'
+  | 'thumbnail'
+  | 'asset_manifest'
+  | 'qa_report';
+
+export interface OpenMontageStoredArtifact {
+  id: string;
+  role: OpenMontageArtifactRole;
+  fileName: string;
+  storageKey: string;
+  sha256: string;
+  sizeBytes: number;
+  mimeType: string;
+}
+
+export interface OpenMontageHandoffRecord {
+  id: string;
+  tenantId: string;
+  profileId: string;
+  graphRunId: string;
+  productionPackageId: string;
+  scriptVersionId: string;
+  scriptImmutableHash: string;
+  adapterId: 'openmontage-file-handoff/v1';
+  openMontageCommitSha: string;
+  status: 'exported' | 'ready_for_editorial_review';
+  briefContract: 'impulso.video-brief/v1';
+  briefSha256: string;
+  briefStorageKey: string;
+  exportedAt: string;
+  resultManifestContract?: 'impulso.video-result-manifest/v1';
+  resultManifestSha256?: string;
+  resultManifestStorageKey?: string;
+  renderer?: 'remotion' | 'hyperframes' | 'ffmpeg';
+  providers?: Array<{ capability: string; provider: string; model?: string }>;
+  estimatedCostMicros?: number;
+  actualCostMicros?: number;
+  qaPassed?: boolean;
+  qaChecks?: Array<{ id: string; status: 'passed' | 'failed' | 'warning'; detail: string }>;
+  warnings?: string[];
+  degradations?: string[];
+  artifacts: OpenMontageStoredArtifact[];
+  importedAt?: string;
+}
+
 export interface ProductionDocument {
   schemaVersion: typeof PRODUCTION_SCHEMA_VERSION;
   runs: ProductionRunRecord[];
@@ -185,6 +255,7 @@ export interface ProductionDocument {
   mediaOutputs: MediaOutputRecord[];
   qaReports: ProductionQaReportRecord[];
   approvedMediaVersions: ApprovedMediaVersionRecord[];
+  handoffs: OpenMontageHandoffRecord[];
   commandReceipts: ProductionCommandReceipt[];
 }
 
@@ -192,6 +263,7 @@ export interface StartProductionRunCommand {
   commandId: string;
   profileId: string;
   scriptVersionId: string;
+  videoSpec: ProductionVideoSpec;
 }
 
 export interface ResolveProductionReviewCommand {
@@ -221,6 +293,7 @@ export interface ProductionWorkspaceProjection {
   mediaOutputs: MediaOutputRecord[];
   qaReports: ProductionQaReportRecord[];
   approvedMediaVersions: ApprovedMediaVersionRecord[];
+  handoffs: OpenMontageHandoffRecord[];
   pendingReviews: Array<{
     id: string;
     graphRunId: string;

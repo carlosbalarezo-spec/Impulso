@@ -10,7 +10,7 @@ import type {
   StartProductionRunCommand,
   SubmitMediaCommand,
 } from './types';
-import { PRODUCTION_SCHEMA_VERSION } from './types';
+import { DEFAULT_PRODUCTION_VIDEO_SPEC, PRODUCTION_SCHEMA_VERSION, type ProductionVideoSpec } from './types';
 
 export function stableId(...parts: string[]): string {
   const prefix = parts.shift() ?? 'id';
@@ -31,11 +31,31 @@ export function stableApprovedMediaHash(record: Omit<ApprovedMediaVersionRecord,
 
 export function parseStartProductionRunCommand(input: unknown): StartProductionRunCommand {
   const value = object(input, 'start production command');
-  exactKeys(value, ['commandId', 'profileId', 'scriptVersionId']);
+  exactKeys(value, ['commandId', 'profileId', 'scriptVersionId', 'videoSpec']);
   return {
     commandId: nonempty(value.commandId, 'commandId', 200),
     profileId: nonempty(value.profileId, 'profileId', 200),
     scriptVersionId: nonempty(value.scriptVersionId, 'scriptVersionId', 200),
+    videoSpec: value.videoSpec === undefined ? structuredClone(DEFAULT_PRODUCTION_VIDEO_SPEC) : parseVideoSpec(value.videoSpec),
+  };
+}
+
+export function parseVideoSpec(input: unknown): ProductionVideoSpec {
+  const value = object(input, 'videoSpec');
+  exactKeys(value, ['language', 'targetDurationSeconds', 'durationToleranceSeconds', 'width', 'height', 'aspectRatio', 'fps', 'platforms']);
+  if (value.language !== 'es-PE') invalid('videoSpec.language must be es-PE');
+  if (value.width !== 1080 || value.height !== 1920 || value.aspectRatio !== '9:16') invalid('videoSpec must be 1080x1920 at 9:16');
+  if (![24, 25, 30, 60].includes(Number(value.fps))) invalid('videoSpec.fps must be 24, 25, 30, or 60');
+  const targetDurationSeconds = positiveInteger(value.targetDurationSeconds, 'targetDurationSeconds', 180);
+  const durationToleranceSeconds = positiveInteger(value.durationToleranceSeconds, 'durationToleranceSeconds', 30);
+  if (durationToleranceSeconds >= targetDurationSeconds) invalid('durationToleranceSeconds must be less than targetDurationSeconds');
+  if (!Array.isArray(value.platforms) || value.platforms.length < 1 || value.platforms.length > 3) invalid('videoSpec.platforms must contain one to three platforms');
+  const platforms = [...new Set(value.platforms)];
+  if (platforms.some((platform) => !['youtube_shorts', 'instagram_reels', 'tiktok'].includes(String(platform)))) invalid('videoSpec.platforms contains an unsupported platform');
+  return {
+    language: 'es-PE', targetDurationSeconds, durationToleranceSeconds,
+    width: 1080, height: 1920, aspectRatio: '9:16', fps: Number(value.fps) as ProductionVideoSpec['fps'],
+    platforms: platforms as ProductionVideoSpec['platforms'],
   };
 }
 
@@ -105,7 +125,7 @@ export function assertProductionScope(input: unknown): asserts input is Producti
 export function assertProductionDocument(input: unknown): asserts input is ProductionDocument {
   const value = object(input, 'production document');
   if (value.schemaVersion !== PRODUCTION_SCHEMA_VERSION) invalid('production schema version mismatch');
-  for (const key of ['runs', 'packages', 'mediaOutputs', 'qaReports', 'approvedMediaVersions', 'commandReceipts']) {
+  for (const key of ['runs', 'packages', 'mediaOutputs', 'qaReports', 'approvedMediaVersions', 'handoffs', 'commandReceipts']) {
     if (!Array.isArray(value[key])) invalid(`${key} must be an array`);
   }
   const document = value as unknown as ProductionDocument;
@@ -114,6 +134,8 @@ export function assertProductionDocument(input: unknown): asserts input is Produ
   unique(document.mediaOutputs.map((record) => record.id), 'media output');
   unique(document.qaReports.map((record) => record.id), 'QA report');
   unique(document.approvedMediaVersions.map((record) => record.id), 'approved media version');
+  unique(document.handoffs.map((record) => record.id), 'OpenMontage handoff');
+  for (const run of document.runs) parseVideoSpec(run.videoSpec);
   for (const record of document.packages) {
     const { immutableHash, ...unsigned } = record;
     if (stablePackageHash(unsigned) !== immutableHash) invalid(`package ${record.id} immutable hash mismatch`);

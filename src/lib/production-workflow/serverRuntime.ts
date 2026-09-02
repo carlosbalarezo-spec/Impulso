@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { GraphKernelError, InMemoryCheckpointStore, InMemoryEventStore } from '../graph-kernel';
 import { getEditorialServerRuntime } from '../editorial-workflow/serverRuntime';
 import { stableScriptVersionHash } from '../editorial-workflow/validation';
@@ -8,6 +9,10 @@ import type { PostgresTransactionProvider } from '../profile-anamnesis/postgresD
 import { ProfileAnamnesisPostgresMigrator } from '../profile-anamnesis/postgresMigrations';
 import { PostgresProfileAnamnesisOperationalPersistence } from '../profile-anamnesis/postgresOperationalStores';
 import type { ActorScope } from '../profile-anamnesis/types';
+import { OpenMontageFileHandoffService } from '../openmontage-handoff/service';
+import { loadVideoConfig } from '../video/config';
+import { FFmpegService } from '../video/ffmpeg';
+import { VideoAssetStorage } from '../video/storage';
 import { DeterministicProductionAdapter } from './adapters';
 import { ProductionApplicationService } from './application';
 import { PostgresProductionDocumentStore } from './postgresDocumentStore';
@@ -15,8 +20,15 @@ import { DocumentProductionRepository, InMemoryProductionDocumentStore, type Pro
 import type { ApprovedScriptPort, ProductionAdapter, ScriptVersionRecord } from './types';
 import { CryptoProductionIdFactory, ProductionWorkflow } from './workflow';
 
-export interface ProductionServerRuntime { application: ProductionApplicationService; persistence: ProfileAnamnesisConfiguration['persistence']; close(): Promise<void> }
-export interface CreateProductionRuntimeOptions { actor: ActorScope; configuration?: ProfileAnamnesisConfiguration; database?: PostgresTransactionProvider; scripts?: ApprovedScriptPort; adapter?: ProductionAdapter }
+export interface ProductionServerRuntime { application: ProductionApplicationService; openMontageHandoff: OpenMontageFileHandoffService; persistence: ProfileAnamnesisConfiguration['persistence']; close(): Promise<void> }
+export interface CreateProductionRuntimeOptions {
+  actor: ActorScope;
+  configuration?: ProfileAnamnesisConfiguration;
+  database?: PostgresTransactionProvider;
+  scripts?: ApprovedScriptPort;
+  adapter?: ProductionAdapter;
+  handoff?: { storage: VideoAssetStorage; ffmpeg: FFmpegService; maxUploadBytes?: number };
+}
 
 const runtimes = new Map<string, Promise<ProductionServerRuntime>>();
 let sharedProvider: NodePostgresProvider | undefined;
@@ -38,13 +50,13 @@ export async function createProductionServerRuntime(options: CreateProductionRun
   const now = () => new Date().toISOString(); const scripts = options.scripts ?? new EditorialApprovedScriptPort(); const adapter = options.adapter ?? new DeterministicProductionAdapter();
   if (configuration.persistence === 'memory') {
     const repository = new DocumentProductionRepository(new InMemoryProductionDocumentStore()); await repository.initialize();
-    return compose(repository, scripts, adapter, now, { events: new InMemoryEventStore(), checkpoints: new InMemoryCheckpointStore() }, 'memory', async () => undefined);
+    return compose(repository, scripts, adapter, now, { events: new InMemoryEventStore(), checkpoints: new InMemoryCheckpointStore() }, 'memory', async () => undefined, options.handoff);
   }
   const ownsDatabase = options.database === undefined; const database = options.database ?? createPostgresProvider(configuration);
   try {
     const migrator = new ProfileAnamnesisPostgresMigrator(database); if (configuration.migrationMode === 'apply') await migrator.migrate(); else await migrator.validate();
     const repository = new DocumentProductionRepository(new PostgresProductionDocumentStore(database, options.actor.tenantId, now)); await repository.initialize();
-    return compose(repository, scripts, adapter, now, { operational: new PostgresProfileAnamnesisOperationalPersistence(database) }, 'postgres', async () => { if (ownsDatabase && isNodeProvider(database)) await database.close(); });
+    return compose(repository, scripts, adapter, now, { operational: new PostgresProfileAnamnesisOperationalPersistence(database) }, 'postgres', async () => { if (ownsDatabase && isNodeProvider(database)) await database.close(); }, options.handoff);
   } catch (error) { if (ownsDatabase && isNodeProvider(database)) await database.close().catch(() => undefined); throw error; }
 }
 
@@ -61,9 +73,16 @@ export class EditorialApprovedScriptPort implements ApprovedScriptPort {
   }
 }
 
-function compose(repository: ProductionRepository, scripts: ApprovedScriptPort, adapter: ProductionAdapter, now: () => string, stores: ConstructorParameters<typeof ProductionWorkflow>[5], persistence: ProductionServerRuntime['persistence'], close: () => Promise<void>): ProductionServerRuntime {
+function compose(repository: ProductionRepository, scripts: ApprovedScriptPort, adapter: ProductionAdapter, now: () => string, stores: ConstructorParameters<typeof ProductionWorkflow>[5], persistence: ProductionServerRuntime['persistence'], close: () => Promise<void>, injectedHandoff?: CreateProductionRuntimeOptions['handoff']): ProductionServerRuntime {
   const workflow = new ProductionWorkflow(repository, scripts, adapter, new CryptoProductionIdFactory(), now, stores);
-  return { application: new ProductionApplicationService(repository, workflow, scripts, now), persistence, close };
+  const application = new ProductionApplicationService(repository, workflow, scripts, now);
+  const video = loadVideoConfig();
+  const handoff = injectedHandoff ?? {
+    storage: new VideoAssetStorage({ rootPath: path.join(video.storagePath, 'openmontage-handoff') }),
+    ffmpeg: new FFmpegService({ ffmpegPath: video.ffmpegPath, ffprobePath: video.ffprobePath, maxUploadBytes: video.maxUploadBytes }),
+    maxUploadBytes: video.maxUploadBytes,
+  };
+  return { application, openMontageHandoff: new OpenMontageFileHandoffService(repository, scripts, application, handoff.storage, handoff.ffmpeg, now, handoff.maxUploadBytes), persistence, close };
 }
 function isNodeProvider(database: PostgresTransactionProvider): database is NodePostgresProvider { return 'close' in database && typeof database.close === 'function'; }
 export async function resolveProductionActor(request: Parameters<ReturnType<typeof createActorResolver>['resolve']>[0], purpose: 'owner' | 'reviewer'): Promise<ActorScope> { return createActorResolver(readProfileAnamnesisConfiguration()).resolve(request, purpose); }

@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://impulso.local/schemas/video-brief-v1.schema.json",
+  "title": "Impulso VideoBrief v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract", "jobId", "contentId", "profileId", "productionPackageId",
+    "scriptVersionId", "scriptHash", "language", "approvedScript", "format",
+    "brand", "voice", "editorialTone", "scenes", "verifiedClaims",
+    "verifiedSources", "assetPolicy", "approvalsRequired", "budget",
+    "provenancePolicy", "editorialProhibitions", "openMontage", "createdAt"
+  ],
+  "properties": {
+    "contract": { "const": "impulso.video-brief/v1" },
+    "jobId": { "$ref": "#/$defs/id" },
+    "contentId": { "$ref": "#/$defs/id" },
+    "profileId": { "$ref": "#/$defs/id" },
+    "productionPackageId": { "$ref": "#/$defs/id" },
+    "scriptVersionId": { "$ref": "#/$defs/id" },
+    "scriptHash": { "$ref": "#/$defs/sha256" },
+    "language": { "const": "es-PE" },
+    "approvedScript": {
+      "type": "object", "additionalProperties": false,
+      "required": ["title", "segments", "approvedAt", "approvalReviewTaskId"],
+      "properties": {
+        "title": { "$ref": "#/$defs/text" },
+        "segments": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/scriptSegment" } },
+        "approvedAt": { "$ref": "#/$defs/timestamp" },
+        "approvalReviewTaskId": { "$ref": "#/$defs/id" }
+      }
+    },
+    "format": {
+      "type": "object", "additionalProperties": false,
+      "required": ["targetDurationSeconds", "durationToleranceSeconds", "platforms", "width", "height", "aspectRatio", "fps"],
+      "properties": {
+        "targetDurationSeconds": { "type": "integer", "minimum": 5, "maximum": 180 },
+        "durationToleranceSeconds": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "platforms": { "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": { "enum": ["youtube_shorts", "instagram_reels", "tiktok"] } },
+        "width": { "const": 1080 }, "height": { "const": 1920 }, "aspectRatio": { "const": "9:16" },
+        "fps": { "enum": [24, 25, 30, 60] }
+      }
+    },
+    "brand": {
+      "type": "object", "additionalProperties": false,
+      "required": ["profile", "requiredTokens", "subtitleStyle", "requiredDisclosure"],
+      "properties": {
+        "profile": { "const": "impulso" },
+        "requiredTokens": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "$ref": "#/$defs/id" } },
+        "subtitleStyle": {
+          "type": "object", "additionalProperties": false,
+          "required": ["placement", "maxLines", "highContrast", "wordAccurate"],
+          "properties": { "placement": { "const": "portrait_safe_area" }, "maxLines": { "const": 2 }, "highContrast": { "const": true }, "wordAccurate": { "const": true } }
+        },
+        "requiredDisclosure": { "$ref": "#/$defs/text" }
+      }
+    },
+    "voice": {
+      "type": "object", "additionalProperties": false,
+      "required": ["language", "profile", "interpretation", "pronunciations"],
+      "properties": {
+        "language": { "const": "es-PE" }, "profile": { "const": "neutral_peruvian_editorial" },
+        "interpretation": { "$ref": "#/$defs/text" },
+        "pronunciations": { "type": "array", "maxItems": 100, "items": { "type": "object", "additionalProperties": false, "required": ["term", "pronunciation"], "properties": { "term": { "$ref": "#/$defs/id" }, "pronunciation": { "$ref": "#/$defs/id" } } } }
+      }
+    },
+    "editorialTone": { "$ref": "#/$defs/text" },
+    "scenes": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/scene" } },
+    "verifiedClaims": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/claim" } },
+    "verifiedSources": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/source" } },
+    "assetPolicy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["allowed", "prohibited", "requireLicenseEvidence", "referenceVideoUse"],
+      "properties": {
+        "allowed": { "const": ["owned", "generated", "authorized_stock", "compatible_license"] },
+        "prohibited": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/text" } },
+        "requireLicenseEvidence": { "const": true }, "referenceVideoUse": { "const": "structure_rhythm_style_only" }
+      }
+    },
+    "approvalsRequired": { "const": ["scene_plan", "asset_selection", "impulso_final_review"] },
+    "budget": {
+      "type": "object", "additionalProperties": false,
+      "required": ["currency", "maximumMicros", "perActionApprovalMicros", "paidCallsAuthorized"],
+      "properties": { "currency": { "const": "USD" }, "maximumMicros": { "const": 2000000 }, "perActionApprovalMicros": { "const": 500000 }, "paidCallsAuthorized": { "const": false } }
+    },
+    "provenancePolicy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["recordEveryAsset", "recordProvidersAndModels", "recordTransforms", "secretsForbidden"],
+      "properties": { "recordEveryAsset": { "const": true }, "recordProvidersAndModels": { "const": true }, "recordTransforms": { "const": true }, "secretsForbidden": { "const": true } }
+    },
+    "editorialProhibitions": { "type": "array", "minItems": 1, "maxItems": 30, "items": { "$ref": "#/$defs/text" } },
+    "openMontage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["repository", "commitSha", "pipeline", "executionMode"],
+      "properties": {
+        "repository": { "const": "https://github.com/calesthio/OpenMontage" },
+        "commitSha": { "const": "cd9f3c1f03368be87b140af494914b8ee4e3c7a4" },
+        "pipeline": { "const": "hybrid" }, "executionMode": { "const": "external_file_handoff" }
+      }
+    },
+    "createdAt": { "$ref": "#/$defs/timestamp" }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "text": { "type": "string", "minLength": 1, "maxLength": 10000 },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "idArray": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/id" } },
+    "scriptSegment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "order", "kind", "narration", "claimIds", "spokenCitationIds", "onScreenCitationIds"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "order": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["hook", "context", "analysis", "counterpoint", "close"] }, "narration": { "$ref": "#/$defs/text" },
+        "claimIds": { "$ref": "#/$defs/idArray" }, "spokenCitationIds": { "$ref": "#/$defs/idArray" }, "onScreenCitationIds": { "$ref": "#/$defs/idArray" }
+      }
+    },
+    "scene": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "order", "scriptSegmentId", "lockedNarration", "visualDirection", "overlayText", "restrictions"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "order": { "type": "integer", "minimum": 1 }, "scriptSegmentId": { "$ref": "#/$defs/id" },
+        "lockedNarration": { "$ref": "#/$defs/text" }, "visualDirection": { "$ref": "#/$defs/text" }, "overlayText": { "$ref": "#/$defs/text" },
+        "restrictions": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/text" } }
+      }
+    },
+    "claim": {
+      "type": "object", "additionalProperties": false, "required": ["claimId", "approvedNarrationContexts", "citationIds"],
+      "properties": { "claimId": { "$ref": "#/$defs/id" }, "approvedNarrationContexts": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/text" } }, "citationIds": { "$ref": "#/$defs/idArray" } }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["citationId", "claimId", "sourceItemId", "sourceUrl", "spoken", "onScreen"],
+      "properties": { "citationId": { "$ref": "#/$defs/id" }, "claimId": { "$ref": "#/$defs/id" }, "sourceItemId": { "$ref": "#/$defs/id" }, "sourceUrl": { "type": "string", "format": "uri", "maxLength": 2000 }, "spoken": { "$ref": "#/$defs/text" }, "onScreen": { "$ref": "#/$defs/text" } }
+    }
+  }
+}

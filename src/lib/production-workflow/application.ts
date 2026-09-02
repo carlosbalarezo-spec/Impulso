@@ -14,7 +14,7 @@ export class ProductionApplicationService {
     if (await this.receipt(scope, command.commandId)) return this.retrieveWorkspace(actor, command.profileId);
     const script = await this.scripts.requireApprovedScript(actor, command.profileId, command.scriptVersionId);
     const graphRunId = stableId('production-run', actor.tenantId, command.profileId, command.commandId);
-    await this.workflow.start(scope, graphRunId, script); await this.record(scope, command.commandId, graphRunId);
+    await this.workflow.start(scope, graphRunId, script, command.videoSpec); await this.record(scope, command.commandId, graphRunId);
     return this.retrieveWorkspace(actor, command.profileId);
   }
 
@@ -26,7 +26,7 @@ export class ProductionApplicationService {
     const actor = parseActor(actorInput); const scope = scopeOf(actor, profileId); const document = await this.repository.read(scope); const pendingReviews: ProductionWorkspaceProjection['pendingReviews'] = [];
     for (const run of document.runs) { await this.workflow.prepareRun(scope, run.id); pendingReviews.push(...this.workflow.inspect(run.id).pendingReviews.map((task) => ({ id: task.id, graphRunId: task.graphRunId, gateId: task.gateId, requiredRole: task.requiredRole, availableActions: task.availableActions, createdAt: task.createdAt }))); }
     const scripts = await this.scripts.listApprovedScripts(actor, profileId);
-    return { profileId, approvedScripts: scripts.map(({ id, version, title, immutableHash, createdAt }) => ({ id, version, title, immutableHash, createdAt })), runs: [...document.runs].sort(desc), packages: [...document.packages].sort(desc), mediaOutputs: [...document.mediaOutputs].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)), qaReports: [...document.qaReports].sort(desc), approvedMediaVersions: [...document.approvedMediaVersions].sort((a, b) => b.version - a.version), pendingReviews };
+    return { profileId, approvedScripts: scripts.map(({ id, version, title, immutableHash, createdAt }) => ({ id, version, title, immutableHash, createdAt })), runs: [...document.runs].sort(desc), packages: [...document.packages].sort(desc), mediaOutputs: [...document.mediaOutputs].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)), qaReports: [...document.qaReports].sort(desc), approvedMediaVersions: [...document.approvedMediaVersions].sort((a, b) => b.version - a.version), handoffs: [...document.handoffs].sort((a, b) => b.exportedAt.localeCompare(a.exportedAt)), pendingReviews };
   }
 
   private async review(actor: ActorScope, command: ResolveProductionReviewCommand | SubmitMediaCommand, execute: () => Promise<unknown>): Promise<ProductionWorkspaceProjection> { const scope = scopeOf(actor, command.profileId); const existing = await this.receipt(scope, command.commandId); if (existing) { if (existing.graphRunId !== command.graphRunId) throw new GraphKernelError('IDEMPOTENCY_CONFLICT', 'Command ID was already used for another production run'); return this.retrieveWorkspace(actor, command.profileId); } if (!(await this.repository.read(scope)).runs.some((run) => run.id === command.graphRunId)) throw new GraphKernelError('PRODUCTION_RUN_NOT_FOUND', 'Production run does not exist in actor scope'); await execute(); await this.record(scope, command.commandId, command.graphRunId); return this.retrieveWorkspace(actor, command.profileId); }

@@ -197,7 +197,7 @@ export class VideoAssetStorage {
     projectId: string;
     sceneId?: string;
     manifestVersion: number;
-    category: Extract<VideoArtifactCategory, 'scripts' | 'prompts' | 'subtitles' | 'qa' | 'logs'>;
+    category: Extract<VideoArtifactCategory, 'manifests' | 'scripts' | 'prompts' | 'subtitles' | 'qa' | 'logs'>;
     text: string;
     extension: '.txt' | '.json' | '.srt' | '.ass' | '.log';
     producingTool: string;

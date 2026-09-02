@@ -16,7 +16,7 @@ export interface ProductionRepository {
 }
 
 export function createEmptyProductionDocument(): ProductionDocument {
-  return { schemaVersion: PRODUCTION_SCHEMA_VERSION, runs: [], packages: [], mediaOutputs: [], qaReports: [], approvedMediaVersions: [], commandReceipts: [] };
+  return { schemaVersion: PRODUCTION_SCHEMA_VERSION, runs: [], packages: [], mediaOutputs: [], qaReports: [], approvedMediaVersions: [], handoffs: [], commandReceipts: [] };
 }
 
 export class InMemoryProductionDocumentStore implements ProductionDocumentStore {
@@ -55,6 +55,7 @@ function scoped(document: ProductionDocument, scope: ProductionScope): Productio
     schemaVersion: document.schemaVersion,
     runs: filter(document.runs), packages: filter(document.packages), mediaOutputs: filter(document.mediaOutputs),
     qaReports: filter(document.qaReports), approvedMediaVersions: filter(document.approvedMediaVersions),
+    handoffs: filter(document.handoffs),
     commandReceipts: document.commandReceipts.filter((record) => record.tenantId === scope.tenantId && record.profileId === scope.profileId && record.userId === scope.userId),
   };
 }
@@ -64,6 +65,7 @@ function outsideFingerprint(document: ProductionDocument, scope: ProductionScope
   return JSON.stringify({
     runs: outside(document.runs), packages: outside(document.packages), mediaOutputs: outside(document.mediaOutputs),
     qaReports: outside(document.qaReports), approvedMediaVersions: outside(document.approvedMediaVersions),
+    handoffs: outside(document.handoffs),
     commandReceipts: document.commandReceipts.filter((record) => record.tenantId !== scope.tenantId || record.profileId !== scope.profileId || record.userId !== scope.userId),
   });
 }

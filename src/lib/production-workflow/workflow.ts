@@ -4,7 +4,7 @@ import type { ProfileAnamnesisOperationalPersistence } from '../profile-anamnesi
 import { createProductionNodeRegistry } from './handlers';
 import { compileProductionGraph, PRODUCTION_INITIAL_STATE_SUFFIX } from './graph';
 import type { ProductionRepository } from './repository';
-import type { ApprovedScriptPort, ProductionAdapter, ProductionIdFactory, ProductionScope, ResolveProductionReviewCommand, ScriptVersionRecord, SubmitMediaCommand } from './types';
+import type { ApprovedScriptPort, ProductionAdapter, ProductionIdFactory, ProductionScope, ProductionVideoSpec, ResolveProductionReviewCommand, ScriptVersionRecord, SubmitMediaCommand } from './types';
 import { stablePackageHash } from './validation';
 
 export class CryptoProductionIdFactory implements ProductionIdFactory { next(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; } }
@@ -28,10 +28,10 @@ export class ProductionWorkflow {
     this.checkpoints = stores.operational?.checkpoints ?? stores.checkpoints ?? new InMemoryCheckpointStore();
   }
 
-  async start(scope: ProductionScope, graphRunId: string, script: ScriptVersionRecord): Promise<GraphRunSnapshot> {
+  async start(scope: ProductionScope, graphRunId: string, script: ScriptVersionRecord, videoSpec: ProductionVideoSpec): Promise<GraphRunSnapshot> {
     await this.prepareRun(scope, graphRunId);
     if (this.checkpoints.latest(graphRunId)) return this.inspect(graphRunId);
-    const input = jsonObject({ tenantId: scope.tenantId, userId: scope.userId, profileId: scope.profileId, graphRunId, scriptVersionId: script.id, scriptImmutableHash: script.immutableHash, idempotencyKey: `${graphRunId}:package` });
+    const input = jsonObject({ tenantId: scope.tenantId, userId: scope.userId, profileId: scope.profileId, graphRunId, scriptVersionId: script.id, scriptImmutableHash: script.immutableHash, videoSpec, idempotencyKey: `${graphRunId}:package` });
     const snapshot = await this.executor(script).start(input, {
       graphRunId, tenantId: scope.tenantId, profileId: scope.profileId, id: (prefix) => this.ids.next(prefix), now: this.now,
       initialState: { tenantId: scope.tenantId, userId: scope.userId, profileId: scope.profileId, graphRunId, scriptVersionId: script.id, scriptImmutableHash: script.immutableHash, ...PRODUCTION_INITIAL_STATE_SUFFIX },

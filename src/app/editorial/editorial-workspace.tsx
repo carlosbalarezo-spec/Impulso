@@ -100,6 +100,37 @@ export default function EditorialWorkspace() {
     finally { setBusy(false); }
   }
 
+  async function exportOpenMontagePackage(graphRunId: string) {
+    setBusy(true); setError(undefined); setMessage(undefined);
+    try {
+      const response = await fetch('/api/production-workflow/openmontage/export', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...productCsrfHeader() }, body: JSON.stringify({ profileId, graphRunId }),
+      });
+      if (!response.ok) {
+        const body = await response.json() as { error?: { message?: string } };
+        throw new Error(body.error?.message ?? 'No se pudo exportar el paquete OpenMontage.');
+      }
+      const blob = await response.blob();
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href; anchor.download = attachmentName(response.headers.get('content-disposition')) ?? 'impulso-video-brief-v1.json';
+      document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(href);
+      await loadWorkspace(profileId); setMessage('VideoBrief v1 exportado de forma idempotente y ligado al guion aprobado.'); return true;
+    } catch (caught) { setError(friendlyError(caught, 'No se pudo exportar el paquete OpenMontage.')); return false; }
+    finally { setBusy(false); }
+  }
+
+  async function importOpenMontageResult(form: FormData) {
+    setBusy(true); setError(undefined); setMessage(undefined);
+    try {
+      const response = await fetch('/api/production-workflow/openmontage/import', { method: 'POST', headers: productCsrfHeader(), body: form });
+      const body = await response.json() as { ok: boolean; workspace?: ProductionWorkspaceProjection; error?: { message: string } };
+      if (!response.ok || !body.ok || !body.workspace) throw new Error(body.error?.message ?? 'La importación OpenMontage falló.');
+      setProduction(body.workspace); setMessage('Resultado verificado; el video quedó listo para revisión humana final.'); return true;
+    } catch (caught) { setError(friendlyError(caught, 'La importación OpenMontage falló.')); return false; }
+    finally { setBusy(false); }
+  }
+
   const activeSection = NAVIGATION.find((item) => item.id === section)!;
   const activeProfile = profiles.find((profile) => profile.id === profileId);
 
@@ -122,7 +153,7 @@ export default function EditorialWorkspace() {
           {message && <p className={styles.success} role="status">{message}</p>}{error && <p className={styles.error} role="alert">{error}</p>}
           <section className={styles.sectionContent} aria-live="polite">
             <header className={styles.sectionHeader}><p className={styles.kicker}>{activeSection.available ? 'Disponible' : 'Próximo'}</p><h2>{activeSection.label}</h2><p>{activeSection.description}</p></header>
-            <SectionPanel section={section} profileId={profileId} workspace={workspace} production={production} busy={busy} command={command} productionCommand={productionCommand} />
+            <SectionPanel section={section} profileId={profileId} workspace={workspace} production={production} busy={busy} command={command} productionCommand={productionCommand} exportOpenMontagePackage={exportOpenMontagePackage} importOpenMontageResult={importOpenMontageResult} />
           </section>
         </div>
       </div>
@@ -130,7 +161,7 @@ export default function EditorialWorkspace() {
   );
 }
 
-function SectionPanel({ section, profileId, workspace, production, busy, command, productionCommand }: {
+function SectionPanel({ section, profileId, workspace, production, busy, command, productionCommand, exportOpenMontagePackage, importOpenMontageResult }: {
   section: SectionId;
   profileId: string;
   workspace?: EditorialWorkspaceProjection;
@@ -138,12 +169,14 @@ function SectionPanel({ section, profileId, workspace, production, busy, command
   busy: boolean;
   command(action: string, payload: Record<string, unknown>): Promise<boolean>;
   productionCommand(action: string, payload: Record<string, unknown>): Promise<boolean>;
+  exportOpenMontagePackage(graphRunId: string): Promise<boolean>;
+  importOpenMontageResult(form: FormData): Promise<boolean>;
 }) {
   if (section === 'hoy') return <TodayPanel profileId={profileId} workspace={workspace} production={production} busy={busy} command={command} />;
   if (section === 'radar') return <DetectPanel profileId={profileId} workspace={workspace} busy={busy} command={command} />;
   if (section === 'candidatos') return <CandidatePanel profileId={profileId} workspace={workspace} busy={busy} command={command} />;
   if (section === 'guiones') return <NarratePanel workspace={workspace} />;
-  if (section === 'produccion') return <><ProductionPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /><ProductionReviewPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} /></>;
+  if (section === 'produccion') return <><ProductionPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} exportPackage={exportOpenMontagePackage} /><ProductionReviewPanel profileId={profileId} workspace={production} busy={busy} command={productionCommand} exportPackage={exportOpenMontagePackage} importResult={importOpenMontageResult} /></>;
   return <UnavailablePhase phase={6} />;
 }
 
@@ -271,3 +304,4 @@ function friendlyError(caught: unknown, fallback: string) {
   if (message.includes('authorized Impulse')) return 'Selecciona un Impulso autorizado antes de abrir su operación editorial.';
   return message;
 }
+function attachmentName(value: string | null) { const match = value ? /filename="([^"\\/]+)"/.exec(value) : undefined; return match?.[1]; }

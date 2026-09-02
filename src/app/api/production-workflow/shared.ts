@@ -4,8 +4,8 @@ import { getProductionServerRuntime, resolveProductionActor } from '@/lib/produc
 
 export async function productionContext(request: NextRequest, purpose: 'owner' | 'reviewer') {
   const actor = await resolveProductionActor(request, purpose);
-  const { application, persistence } = await getProductionServerRuntime(actor);
-  return { actor, application, persistence };
+  const { application, openMontageHandoff, persistence } = await getProductionServerRuntime(actor);
+  return { actor, application, openMontageHandoff, persistence };
 }
 
 export function requireProfileId(request: NextRequest): string {
