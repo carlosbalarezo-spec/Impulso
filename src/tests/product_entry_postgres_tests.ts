@@ -17,7 +17,7 @@ async function main() {
   try {
     const database = new NodePostgresProvider(new Pool({ connectionString: scopedUrl, max: 3 }));
     const migrator = new ProfileAnamnesisPostgresMigrator(database);
-    const clean = await migrator.migrate(); assert.equal(clean.applied.length, 12); pass('clean schema applies migrations 0001-0012');
+    const clean = await migrator.migrate(); assert.equal(clean.applied.length, 13); pass('clean schema applies migrations 0001-0013');
     const repeated = await migrator.migrate(); assert.deepEqual(repeated.expected, clean.expected); pass('repeated migration is idempotent');
     const tables = await database.query<{ count: string }>("SELECT count(*)::text AS count FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('impulso_users','impulso_external_identities','impulses','impulse_memberships','impulse_profiles','impulso_auth_sessions','impulse_file_manifests','legacy_profile_claims')"); assert.equal(tables.rows[0].count, '8'); pass('product catalog tables exist in real PostgreSQL');
     const configuration = readProductEntryConfiguration({ PROFILE_ANAMNESIS_MODE: 'development', PROFILE_ANAMNESIS_UAT_LOCAL_DEMO: 'true', IMPULSO_PRODUCT_ENTRY_GATE: 'true', IMPULSO_AUTH_LOCAL_UAT: 'true' });

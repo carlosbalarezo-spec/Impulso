@@ -13,6 +13,10 @@ const graph = read('src/lib/production-workflow/graph.ts');
 const validation = read('src/lib/production-workflow/validation.ts');
 const repository = read('src/lib/production-workflow/repository.ts');
 const server = read('src/lib/production-workflow/serverRuntime.ts');
+const exportRoute = read('src/app/api/production-workflow/openmontage/export/route.ts');
+const importRoute = read('src/app/api/production-workflow/openmontage/import/route.ts');
+const artifactRoute = read('src/app/api/production-workflow/openmontage/artifacts/[artifactId]/route.ts');
+const handoffService = read('src/lib/openmontage-handoff/service.ts');
 
 const checks: Array<[string, () => void]> = [
   ['closed production command allowlist', () => { for (const command of ['start_production_run', 'resolve_production_plan', 'submit_production_media', 'resolve_final_media_review']) assert.match(route, new RegExp(command)); assert.match(route, /PRODUCTION_COMMAND_NOT_ALLOWED/); }],
@@ -23,6 +27,8 @@ const checks: Array<[string, () => void]> = [
   ['conventional navigation remains command-free', () => { assert.match(client, /NAVIGATION\.map/); assert.match(client, /onClick=\{\(\) => setSection\(item\.id\)\}/); assert.doesNotMatch(client, /onClick=\{\(\) => productionCommand\(/); }],
   ['Producción exposes both Phase 5 projections', () => { assert.match(client, /section === 'produccion'/); assert.match(client, /ProductionPanel/); assert.match(client, /ProductionReviewPanel/); }],
   ['publication and Phase 6 remain unavailable', () => { assert.match(client, /id: 'publicaciones'[\s\S]*available: false/); assert.match(client, /Fuera del alcance actual/); assert.doesNotMatch(route, /publish|deploy|platform/); }],
+  ['OpenMontage stays behind explicit export/import/artifact routes', () => { assert.match(exportRoute, /exportPackage/); assert.match(importRoute, /importResult/); assert.match(artifactRoute, /resolveArtifact/); assert.match(handoffService, /OPENMONTAGE_INSPECTED_COMMIT/); }],
+  ['OpenMontage UI exposes export, import, cost, QA, playback and final ReviewTask', () => { for (const token of ['VideoBrief v1', 'VideoResultManifest v1', 'Costo real', 'QA externo', '<video', 'resolve_final_media_review']) assert.match(panels + client, new RegExp(token)); }],
   ['media command has a strict closed schema', () => { assert.match(validation, /unexpected fields/); for (const field of ['sha256', 'transcript', 'renderedCitationIds', 'assetChecksums', 'brandTokens', 'disclosureText']) assert.match(validation, new RegExp(field)); }],
   ['storyboard preserves spoken and on-screen citations', () => { assert.match(types, /spokenCitationIds/); assert.match(types, /onScreenCitationIds/); assert.match(panels, /citas habladas/); }],
   ['asset manifest exposes provenance, rights and checksums', () => { assert.match(types, /rightsStatus/); assert.match(types, /provenance/); assert.match(types, /checksum/); assert.match(panels, /procedencia ScriptVersion/); }],

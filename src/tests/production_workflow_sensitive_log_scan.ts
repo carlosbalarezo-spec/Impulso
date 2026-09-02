@@ -2,7 +2,7 @@ import assert from 'assert/strict';
 import fs from 'fs';
 import path from 'path';
 
-const roots = [path.join(process.cwd(), 'src', 'lib', 'production-workflow'), path.join(process.cwd(), 'src', 'app', 'api', 'production-workflow'), path.join(process.cwd(), 'src', 'app', 'editorial')];
+const roots = [path.join(process.cwd(), 'src', 'lib', 'production-workflow'), path.join(process.cwd(), 'src', 'lib', 'openmontage-handoff'), path.join(process.cwd(), 'src', 'app', 'api', 'production-workflow'), path.join(process.cwd(), 'src', 'app', 'editorial')];
 const files = roots.flatMap(walk).filter((file) => /\.(ts|tsx)$/.test(file));
 const forbiddenLogs = /console\.(log|debug|info|warn|error)|authorization_header|api[_-]?key|credentialId|ciphertext/i;
 const secretLiteral = /(sk-or-v1-|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{20,})/;

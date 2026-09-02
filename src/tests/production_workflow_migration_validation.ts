@@ -4,6 +4,7 @@ import path from 'path';
 
 const read = (relative: string) => fs.readFileSync(path.join(process.cwd(), relative), 'utf8');
 const migration = read('db/migrations/profile-anamnesis/0011_phase5_production_package_qa.sql');
+const handoffMigration = read('db/migrations/profile-anamnesis/0013_openmontage_file_handoff.sql');
 const store = read('src/lib/production-workflow/postgresDocumentStore.ts');
 const runner = read('src/lib/profile-anamnesis/postgresMigrations.ts');
 
@@ -19,5 +20,12 @@ assert.match(store, /OPTIMISTIC_CONCURRENCY_FAILURE/);
 assert.match(store, /assertProductionDocument/);
 assert.doesNotMatch(store, /\bfs\b|db\.json|LocalJsonDatabase/);
 assert.match(runner, /0011_phase5_production_package_qa/);
+assert.match(runner, /0013_openmontage_file_handoff/);
+assert.match(handoffMigration, /schemaVersion[\s\S]*2/);
+assert.match(handoffMigration, /'handoffs'/);
+assert.match(handoffMigration, /'videoSpec'/);
+assert.match(handoffMigration, /targetDurationSeconds/);
+assert.match(handoffMigration, /WHERE schema_version = 1/);
 assert.doesNotMatch(migration, /secret|credential|api_key|authorization_header/i);
-console.log('[PASS] Phase 5 migration validation: JSONB aggregate, row lock, CAS, checksum manifest and secret exclusion are explicit');
+assert.doesNotMatch(handoffMigration, /secret|credential|api_key|authorization_header/i);
+console.log('[PASS] Phase 5 migration validation: JSONB aggregate, schema-v2 handoff evolution, row lock, CAS, checksum manifest and secret exclusion are explicit');
